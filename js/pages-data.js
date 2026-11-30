@@ -853,7 +853,7 @@ defPage('kurikulum', {
 const WARNA_KAL = ['#2563EB', '#7C3AED', '#059669', '#BAE6FD', '#F59E0B', '#B45309', '#FACC15', '#DC2626', '#1E3A8A', '#DB2777', '#0D9488', '#64748B'];
 defPage('kalender', {
   deps: ['Kalender', 'KalenderTeks', 'Pengaturan', 'Prodi', 'Aset'], refreshTabel: ['Kalender', 'KalenderTeks'],
-  st: { per: '', keg: null, teks: null, kotor: false },
+  st: { per: '', keg: null, teks: null, kotor: false, tataBuka: false },
   isDirty() { return this.st.kotor; },
   dirtyInfo() { return { judul: 'Perubahan kalender ' + Dom.perLabel(this.st.per) + ' belum disimpan', sub: 'Kegiatan & teks kotak informasi.' }; },
   buang() { this.st.keg = null; this.st.teks = null; this.st.kotor = false; this.render(); },
@@ -871,28 +871,103 @@ defPage('kalender', {
   render() {
     const s = this.st; if (!s.per) s.per = App.periode.disusun.key;
     this.muat();
-    const p = Dom.perObj(s.per), doc = Doc.kalender(s.per, s.keg, s.teks, { edit: true, kode: 'KAL-PRATINJAU' });
+    const p = Dom.perObj(s.per), tt = Doc.tataKal(s.teks);
     this.el.innerHTML = kepala({ crumb: ['Data', 'Kalender Akademik', 'T.A. ' + p.ta], judul: 'Kalender Akademik', badge: ' <span class="badge info sq">' + esc(Dom.perLabel(s.per)) + '</span> <span class="badge orange sq">' + ic('edit', 'ic-sm') + 'Mode Editor &amp; Pratinjau Cetak</span>',
-        desc: 'Klik teks pada lembar untuk mengubahnya langsung. Klik batang atau nama kegiatan untuk mengubah kegiatan. Tampilan ini sama dengan hasil cetak.',
-        aksi: '<button class="btn" data-a="salin">' + ic('copy') + 'Salin dari Semester Sebelumnya</button>' + btnRefresh(false) + '<button class="btn btn-soft" data-a="tambah">' + ic('plus') + 'Tambah Kegiatan</button><button class="btn btn-primary" data-a="simpan" ' + (s.kotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn btn-accent" data-a="cetak">' + ic('printer') + 'Cetak (A4 Landscape)</button>' }) +
+        desc: 'Klik teks pada lembar untuk mengubahnya langsung. Klik batang atau nama kegiatan untuk mengubah kegiatan' + (tt.tema === 'warna' ? '; seret batang untuk menggeser tanggal, tarik ujung batang untuk mengubah tanggal mulai/selesai' : '') + '. Tampilan ini sama dengan hasil cetak.',
+        aksi: '<button class="btn" data-a="salin">' + ic('copy') + 'Salin dari Semester Sebelumnya</button>' + btnRefresh(false) + '<button class="btn' + (s.tataBuka ? ' btn-primary' : '') + '" data-a="tata">' + ic('layers') + 'Tata Letak</button><button class="btn btn-soft" data-a="tambah">' + ic('plus') + 'Tambah Kegiatan</button><button class="btn btn-primary" data-a="simpan" ' + (s.kotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn btn-accent" data-a="cetak">' + ic('printer') + 'Cetak (A4 Landscape)</button>' }) +
       '<div class="card card-b" style="margin-bottom:14px"><div class="kal-tools"><div class="field" style="min-width:240px"><label>Periode</label><select class="input" data-ch="per">' + opsi(this.pilihanPeriode().map(k => ({ v: k, l: Dom.perLabel(k) + (k === App.periode.berjalan.key ? ' (Berjalan)' : k === App.periode.disusun.key && App.periode.persiapan ? ' (Disusun)' : '') })), s.per) + '</select></div>' +
       '<div class="field" style="min-width:240px"><label>Label semester</label><input class="input" data-in="label" value="' + attr(s.teks.label) + '"></div>' +
       '<div class="field"><label>Rentang</label><div class="badge sq" style="height:38px">' + Doc.bulanKalender(s.per).length + ' bulan · ' + s.keg.length + ' kegiatan</div></div><span class="sp"></span>' +
-      '<div class="field"><label>Kegiatan</label><div class="row gap-s" style="max-width:640px">' + s.keg.map((k, i) => '<button class="chip" data-a="ubah" data-i="' + i + '"><span class="dotc" style="background:' + attr(k.Warna) + '"></span>' + esc(k.Nama) + '</button>').join('') + (s.keg.length ? '' : '<span class="faint">Belum ada kegiatan — tekan Tambah Kegiatan</span>') + '</div></div></div></div>' +
-      '<div class="kal-stage kal-edit" id="kal-stage"><div class="pv-pages" id="kal-pages">' + doc.halaman[0] + '</div></div>';
-    const stage = $('#kal-stage', this.el), pages = $('#kal-pages', this.el), pg = $('.a4', pages);
+      '<div class="field"><label>Kegiatan</label><div class="row gap-s" style="max-width:640px">' + s.keg.map((k, i) => '<button class="chip" data-a="ubah" data-i="' + i + '"><span class="dotc" style="background:' + attr(k.Warna) + '"></span>' + esc(k.Nama) + (tt.tema === 'warna' && Doc.gayaKeg(k, s.teks).mode === 'latar' ? ' <small class="faint">· latar</small>' : '') + '</button>').join('') + (s.keg.length ? '' : '<span class="faint">Belum ada kegiatan — tekan Tambah Kegiatan</span>') + '</div></div></div></div>' +
+      (s.tataBuka ? '<div class="card card-b kal-tata" id="kal-tata" style="margin-bottom:14px">' + this.panelTata(tt) + '</div>' : '') +
+      '<div class="kal-stage kal-edit" id="kal-stage"><div class="pv-pages" id="kal-pages"></div></div>';
+    const pages = $('#kal-pages', this.el);
+    pages.addEventListener('pointerdown', (e) => this.seret(e));
+    pages.addEventListener('pointermove', (e) => { const b = e.target.closest('.k2bar'); if (!b) return; const r = b.getBoundingClientRect(), x = e.clientX; b.style.cursor = (x - r.left < 8 && !b.classList.contains('dari')) || (r.right - x < 8 && !b.classList.contains('lanjut')) ? 'ew-resize' : 'grab'; });
+    this.lembar();
+    App.savebar(this);
+  },
+  /** Gambar ulang lembar saja (tanpa membangun ulang halaman) — dipakai panel Tata Letak & seret. */
+  lembar() {
+    const s = this.st, stage = $('#kal-stage', this.el), pages = $('#kal-pages', this.el); if (!pages) return;
+    const doc = Doc.kalender(s.per, s.keg, s.teks, { edit: true, kode: 'KAL-PRATINJAU' });
+    pages.innerHTML = doc.halaman[0];
+    const pg = $('.a4', pages);
     Cetak.isiQr(pages);
+    pages.style.zoom = 1;
     requestAnimationFrame(() => { Cetak.fit(pg); const z = Math.min(1, (stage.clientWidth - 40) / pg.offsetWidth); pages.style.zoom = z; });
     $$('[contenteditable]', pages).forEach(el => el.addEventListener('input', () => this.catatTeks(el)));
+    if (pg.classList.contains('kl2')) { $$('[data-ki]', pages).forEach(el => { el.style.pointerEvents = 'auto'; el.style.cursor = el.matches('.k2bar,.k2lt') ? 'grab' : 'pointer'; }); return; }
     $$('.bar', pages).forEach(el => { el.style.pointerEvents = 'auto'; el.style.cursor = 'pointer'; el.addEventListener('click', () => { const i = s.keg.findIndex(k => k.Nama === el.title); if (i >= 0) this.formKeg(i); }); });
     $$('.rk b', pages).forEach(el => { el.style.cursor = 'pointer'; el.addEventListener('click', () => { const i = s.keg.findIndex(k => k.Nama === el.textContent); if (i >= 0) this.formKeg(i); }); });
-    App.savebar(this);
+  },
+  /** Panel Tata Letak: tema, porsi, ukuran huruf, urutan/tampil panel, gaya & lajur tiap kegiatan. */
+  panelTata(tt) {
+    const s = this.st, rng = (k, lo, hi, v, sat) => '<input type="range" min="' + lo + '" max="' + hi + '" step="1" value="' + v + '" data-in="tataR" data-k="' + k + '"><b class="mono" id="kt-' + k + '">' + v + sat + '</b>';
+    const panel = tt.panel.map((q, i) => '<div class="kt-pn' + (q.on ? '' : ' off') + '"><span class="kt-no">' + (i + 1) + '</span><b>' + esc(Doc.KAL_PANEL[q.id]) + '</b><span class="sp"></span>' +
+      '<label class="chk" title="Letakkan di bawah panel sebelumnya (satu kolom)"><input type="checkbox" data-ch="tataTumpuk" data-v="' + q.id + '" ' + (q.tumpuk ? 'checked' : '') + (i === 0 ? ' disabled' : '') + '> tumpuk</label>' +
+      '<label class="chk"><span class="switch"><input type="checkbox" data-ch="tataOn" data-v="' + q.id + '" ' + (q.on ? 'checked' : '') + '><i></i></span></label>' +
+      '<button class="icon-btn" data-a="tataGeser" data-v="' + q.id + '" data-d="-1" title="Naik / ke kiri" ' + (i === 0 ? 'disabled' : '') + '>' + ic('up', 'ic-sm') + '</button><button class="icon-btn" data-a="tataGeser" data-v="' + q.id + '" data-d="1" title="Turun / ke kanan" ' + (i === tt.panel.length - 1 ? 'disabled' : '') + '>' + ic('down', 'ic-sm') + '</button></div>').join('');
+    const keg = s.keg.map((k, i) => { const g = Doc.gayaKeg(k, s.teks), sg = (s.teks.gaya || {})[k.Nama] || {};
+      return '<div class="kt-kg"><span class="dotc" style="background:' + attr(k.Warna) + '"></span><b class="ell" title="' + attr(k.Nama) + '">' + esc(k.Nama) + '</b><span class="sp"></span>' +
+        '<select class="input sm" data-ch="tataMode" data-i="' + i + '">' + opsi([{ v: '', l: 'Otomatis (' + (g.hari >= 28 ? 'latar' : 'batang') + ')' }, { v: 'batang', l: 'Batang — menimpa' }, { v: 'latar', l: 'Latar samar' }], sg.mode || '') + '</select>' +
+        '<select class="input sm" data-ch="tataLajur" data-i="' + i + '" ' + (g.mode === 'latar' ? 'disabled title="Latar samar tidak memakai lajur"' : '') + '>' + opsi([{ v: '0', l: 'Lajur otomatis' }, { v: '1', l: 'Lajur 1' }, { v: '2', l: 'Lajur 2' }, { v: '3', l: 'Lajur 3' }, { v: '4', l: 'Lajur 4' }], String(sg.lajur || 0)) + '</select></div>'; }).join('');
+    return '<div class="row" style="margin-bottom:10px"><h3 style="font-size:15.5px">' + ic('layers') + ' Tata Letak Kalender</h3><span class="muted" style="font-size:12.5px">Tersimpan bersama kalender periode ini (tekan Simpan).</span><span class="sp"></span><button class="btn btn-sm btn-ghost" data-a="tataReset">' + ic('refresh', 'ic-sm') + 'Kembalikan bawaan</button></div>' +
+      '<div class="kt-grid"><div class="kt-sec"><div class="lbl">Tampilan</div><div class="seg">' + [['warna', 'Berwarna (baru)'], ['klasik', 'Klasik']].map(x => '<button data-a="tataTema" data-v="' + x[0] + '" class="' + (tt.tema === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>' +
+        (tt.tema === 'warna' ? '<div class="kt-rg"><label>Porsi tinggi kalender</label>' + rng('porsi', 30, 78, tt.porsi, '%') + '</div><div class="kt-rg"><label>Huruf kalender</label>' + rng('fsKal', 70, 170, tt.fsKal, '%') + '</div><div class="kt-rg"><label>Huruf panel bawah</label>' + rng('fsPanel', 70, 160, tt.fsPanel, '%') + '</div>' +
+          '<label class="chk"><input type="checkbox" data-ch="tataCek" data-v="minggu" ' + (tt.minggu ? 'checked' : '') + '> Warnai hari Minggu</label><label class="chk"><input type="checkbox" data-ch="tataCek" data-v="legenda" ' + (tt.legenda ? 'checked' : '') + '> Tampilkan baris keterangan warna</label><label class="chk"><input type="checkbox" data-ch="tataProdi" ' + (s.teks.pentingProdi !== false ? 'checked' : '') + '> Daftar prodi di Informasi Penting</label>' : '<p class="muted" style="font-size:13px;margin-top:8px">Tampilan klasik memakai susunan lama (tanpa pengaturan porsi, panel, dan lajur).</p>') + '</div>' +
+        (tt.tema === 'warna' ? '<div class="kt-sec"><div class="lbl">Panel bawah — urutan (kiri → kanan) &amp; tampil</div>' + panel + '<div class="help">"Tumpuk" menaruh panel di bawah panel sebelumnya dalam satu kolom.</div></div>' +
+          '<div class="kt-sec"><div class="lbl">Lajur kegiatan di kalender</div>' + (keg || '<span class="faint">Belum ada kegiatan.</span>') + '<div class="help"><b>Latar samar</b> (mis. perkuliahan) diwarnai tipis di belakang tanpa memakan baris, sehingga UTS/UAS menimpa di atasnya tanpa bergeser. Seret batang di lembar untuk menggeser tanggal.</div></div>' : '') + '</div>';
+  },
+  ubahTata(fn) { const s = this.st, tt = Doc.tataKal(s.teks); fn(tt); s.teks.tata = tt; this.tandai(); },
+  ubahGaya(i, f, v) {
+    const s = this.st, k = s.keg[i]; if (!k) return;
+    const g = Object.assign({}, ((s.teks.gaya || {})[k.Nama]) || {}); if (v === '' || v === '0' || v === 0) delete g[f]; else g[f] = f === 'lajur' ? num(v, 0) : v;
+    s.teks.gaya = Object.assign({}, s.teks.gaya || {}); if (Object.keys(g).length) s.teks.gaya[k.Nama] = g; else delete s.teks.gaya[k.Nama];
+    this.tandai();
+  },
+  segarTata() { const el = $('#kal-tata', this.el); if (el) el.innerHTML = this.panelTata(Doc.tataKal(this.st.teks)); this.lembar(); },
+  /** Tanggal (ISO) di bawah penunjuk pada lembar kalender berwarna. */
+  tglDi(x, y) {
+    const el = document.elementFromPoint(x, y), rw = el && el.closest('.k2rw'); if (!rw || !this.el.contains(rw)) return null;
+    const r = $('.dd', rw).getBoundingClientRect(), n = +rw.dataset.n;
+    const d = Math.max(1, Math.min(n, Math.floor((x - r.left) / (r.width / 31)) + 1));
+    return isoTgl(new Date(+rw.dataset.y, +rw.dataset.m, d));
+  },
+  /** Seret batang/latar: geser tanggal; tarik ujung: ubah mulai/selesai; klik tanpa geser: buka formulir. */
+  seret(e) {
+    const el = e.target.closest('[data-ki]'); if (!el || e.button > 0 || e.target.closest('[contenteditable]')) return;
+    const s = this.st, i = +el.dataset.ki, k = s.keg[i]; if (!k) return;
+    const bisa = el.matches('.k2bar,.k2lt'), r = el.getBoundingClientRect();
+    const mode = !bisa ? '' : el.matches('.k2bar') && e.clientX - r.left < 8 && !el.classList.contains('dari') ? 'awal' : el.matches('.k2bar') && r.right - e.clientX < 8 && !el.classList.contains('lanjut') ? 'akhir' : 'geser';
+    const t0 = bisa ? this.tglDi(e.clientX, e.clientY) : null, x0 = e.clientX, y0 = e.clientY;
+    let gerak = false, baru = null, tip = null;
+    const tambahH = (iso, n) => { const d = tgl(iso); d.setDate(d.getDate() + n); return isoTgl(d); }, selisih = (a, b) => Math.round((tgl(b) - tgl(a)) / 864e5);
+    const pindah = (ev) => {
+      if (!gerak && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      if (!bisa || !t0) return;
+      gerak = true; ev.preventDefault();
+      const t1 = this.tglDi(ev.clientX, ev.clientY); if (!t1) return;
+      const m0 = k.Mulai, s0 = k.Selesai || k.Mulai, dlt = selisih(t0, t1);
+      baru = mode === 'awal' ? { Mulai: t1 > s0 ? s0 : t1, Selesai: s0 } : mode === 'akhir' ? { Mulai: m0, Selesai: t1 < m0 ? m0 : t1 } : { Mulai: tambahH(m0, dlt), Selesai: tambahH(s0, dlt) };
+      if (!tip) { tip = document.createElement('div'); tip.className = 'kal-tip'; document.body.appendChild(tip); el.classList.add('kal-seret'); }
+      tip.textContent = k.Nama + ': ' + Doc.rentangKal(baru);
+      tip.style.left = (ev.clientX + 14) + 'px'; tip.style.top = (ev.clientY + 12) + 'px';
+    };
+    const lepas = () => {
+      document.removeEventListener('pointermove', pindah); document.removeEventListener('pointerup', lepas); document.removeEventListener('pointercancel', lepas);
+      if (tip) tip.remove(); el.classList.remove('kal-seret');
+      if (!gerak) { this.formKeg(i); return; }
+      if (baru && (baru.Mulai !== k.Mulai || baru.Selesai !== (k.Selesai || k.Mulai))) { k.Mulai = baru.Mulai; k.Selesai = baru.Selesai; s.keg.sort(by('Mulai')); this.tandai(); this.render(); toast(k.Nama + ': ' + Doc.rentangKal(k) + '. Tekan Simpan.', 'info'); }
+    };
+    document.addEventListener('pointermove', pindah, { passive: false }); document.addEventListener('pointerup', lepas); document.addEventListener('pointercancel', lepas);
   },
   catatTeks(el) {
     const t = this.st.teks, k = el.dataset.k, v = el.innerText.replace(/\n+$/, '').trim();
     const parts = k.split('.');
     if (parts[0] === 'info') { t.info = t.info || []; t.info[+parts[1]] = t.info[+parts[1]] || {}; t.info[+parts[1]][parts[2]] = /^Teks (tautan|tombol) \(opsional\)$/.test(v) ? '' : v; }
     else if (parts[0] === 'catatan') { t.catatan = (t.catatan || []).slice(); if (v && v !== '+ Tambah poin…') t.catatan[+parts[1]] = v; else t.catatan.splice(+parts[1], 1); }
+    else if (parts[0] === 'penting') { t.penting = (t.penting || []).slice(); if (v && v !== '+ Tambah poin…') t.penting[+parts[1]] = v; else t.penting.splice(+parts[1], 1); }
     else t[k] = v;
     if (k === 'label') { const inp = $('[data-in="label"]', this.el); if (inp) inp.value = v; }
     this.tandai();
@@ -900,6 +975,10 @@ defPage('kalender', {
   tandai() { if (!this.st.kotor) { this.st.kotor = true; const b = $('[data-a="simpan"]', this.el); if (b) b.disabled = false; } App.savebar(this); },
   acts: {
     tambah() { this.formKeg(-1); }, ubah(b) { this.formKeg(+b.dataset.i); }, simpan(b) { this.simpan(b); },
+    tata() { this.st.tataBuka = !this.st.tataBuka; this.render(); },
+    tataTema(b) { this.ubahTata(tt => { tt.tema = b.dataset.v; }); this.render(); },
+    tataGeser(b) { this.ubahTata(tt => { const i = tt.panel.findIndex(q => q.id === b.dataset.v), j = i + num(b.dataset.d, 0); if (i < 0 || j < 0 || j >= tt.panel.length) return; const [q] = tt.panel.splice(i, 1); tt.panel.splice(j, 0, q); if (j === 0) q.tumpuk = false; }); this.segarTata(); },
+    async tataReset() { if (!(await konfirmasi('Kembalikan tata letak kalender (tema, porsi, huruf, panel, lajur) ke bawaan?', { ok: 'Kembalikan' }))) return; delete this.st.teks.tata; delete this.st.teks.gaya; this.tandai(); this.render(); },
     async salin() {
       const s = this.st, p = Dom.perObj(s.per), y = parseInt(p.ta, 10), kandidat = [(y - 1) + '/' + y + ' ' + p.smt, p.smt === 'Genap' ? p.ta + ' Ganjil' : (y - 1) + '/' + y + ' Genap'];
       const src = kandidat.find(k => DB.rows('Kalender').some(x => x.TA + ' ' + x.Semester === k) || DB.rows('KalenderTeks').some(x => x.TA + ' ' + x.Semester === k));
@@ -919,33 +998,49 @@ defPage('kalender', {
         dok: { jenis: 'KALENDER', judul: 'Kalender Akademik ' + Dom.perLabel(s.per), ringkasan: { semester: Dom.perObj(s.per).smt, jumlah: s.keg.length + ' kegiatan' } } });
     }
   },
-  ch: { async per(t) {
+  ch: {
+    tataOn(t) { this.ubahTata(tt => { const q = tt.panel.find(x => x.id === t.dataset.v); if (q) q.on = t.checked; }); this.segarTata(); },
+    tataTumpuk(t) { this.ubahTata(tt => { const q = tt.panel.find(x => x.id === t.dataset.v); if (q) q.tumpuk = t.checked; }); this.segarTata(); },
+    tataCek(t) { this.ubahTata(tt => { tt[t.dataset.v] = t.checked; }); this.lembar(); },
+    tataProdi(t) { this.st.teks.pentingProdi = t.checked; this.tandai(); this.lembar(); },
+    tataMode(t) { this.ubahGaya(+t.dataset.i, 'mode', t.value); this.segarTata(); },
+    tataLajur(t) { this.ubahGaya(+t.dataset.i, 'lajur', t.value); this.lembar(); },
+    async per(t) {
     if (this.st.kotor && !(await konfirmasi('Perubahan kalender ' + esc(Dom.perLabel(this.st.per)) + ' belum disimpan. Buang dan pindah periode?', { danger: true, ok: 'Buang & pindah' }))) { t.value = this.st.per; return; }
     Object.assign(this.st, { per: t.value, keg: null, teks: null, kotor: false }); this.render();
   } },
-  inp: { label: debounce(function (t) { this.st.teks.label = t.value; this.tandai(); const el = $('[data-k="label"]', this.el); if (el && document.activeElement !== el) el.textContent = t.value; }, 200) },
+  inp: {
+    tataR(t) { const k = t.dataset.k, v = num(t.value, 0); const b = $('#kt-' + k, this.el); if (b) b.textContent = v + '%'; this.ubahTata(tt => { tt[k] = v; }); clearTimeout(this._tl); this._tl = setTimeout(() => this.lembar(), 120); },
+    label: debounce(function (t) { this.st.teks.label = t.value; this.tandai(); const el = $('[data-k="label"]', this.el); if (el && document.activeElement !== el) el.textContent = t.value; }, 200) },
   formKeg(i) {
     const s = this.st, k = i >= 0 ? s.keg[i] : { Nama: '', Mulai: '', Selesai: '', Warna: WARNA_KAL[s.keg.length % WARNA_KAL.length], Ikon: 'cal', SubKegiatan: '', Tampil: 'YA' };
     const b = Doc.bulanKalender(s.per)[0], awal = isoTgl(new Date(b[0], b[1], 1));
     let warna = k.Warna, ikon = k.Ikon || 'cal';
+    const gy = Object.assign({}, ((s.teks && s.teks.gaya) || {})[k.Nama] || {}), namaLama = k.Nama;
     const m = Modal.buka({ title: i >= 0 ? 'Ubah Kegiatan' : 'Tambah Kegiatan', icon: 'cal', size: 'lg',
       body: '<div class="stack"><div class="field"><label>Nama kegiatan *</label><input class="input" id="kg-n" value="' + attr(k.Nama) + '" placeholder="mis. Pekan Ujian Tengah Semester (UTS)"></div>' +
         '<div class="fgrid c2"><div class="field"><label>Tanggal mulai *</label><input class="input" type="date" id="kg-m" value="' + attr(k.Mulai || awal) + '"></div><div class="field"><label>Tanggal selesai</label><input class="input" type="date" id="kg-s" value="' + attr(k.Selesai || k.Mulai || awal) + '"></div></div>' +
         '<div class="field"><label>Warna batang</label><div class="row gap-s" id="kg-w">' + WARNA_KAL.map(w => '<button class="swatch ' + (w === warna ? 'on' : '') + '" data-a="w" data-v="' + w + '" style="background:' + w + '"></button>').join('') + '<input type="color" id="kg-wc" value="' + attr(warna) + '" style="width:38px;height:30px;border:0;background:none"></div></div>' +
         '<div class="field"><label>Ikon</label><div class="iconpick" id="kg-i">' + Doc.KAL_IKON.map(n => '<button data-a="i" data-v="' + n + '" class="' + (n === ikon ? 'on' : '') + '">' + ic(n) + '</button>').join('') + '</div></div>' +
         '<div class="field"><label>Sub-kegiatan (satu baris satu sub-kegiatan)</label><textarea class="input" id="kg-sub" rows="3" placeholder="Ujian Tahfidz&#10;Ujian Mata Kuliah">' + esc(k.SubKegiatan || '') + '</textarea></div>' +
-        '<label class="chk"><span class="switch"><input type="checkbox" id="kg-t" ' + (k.Tampil !== 'TIDAK' ? 'checked' : '') + '><i></i></span> Tampilkan di Rangkaian Kegiatan</label></div>',
+        '<label class="chk"><span class="switch"><input type="checkbox" id="kg-t" ' + (k.Tampil !== 'TIDAK' ? 'checked' : '') + '><i></i></span> Tampilkan di Rangkaian Kegiatan</label>' +
+        '<div class="fgrid c2"><div class="field"><label>Tampilan di kalender</label><select class="input" id="kg-g">' + opsi([{ v: '', l: 'Otomatis (≥ 28 hari = latar samar)' }, { v: 'batang', l: 'Batang — menimpa di atas latar' }, { v: 'latar', l: 'Latar samar — di belakang, tanpa lajur' }], gy.mode || '') + '</select></div>' +
+        '<div class="field"><label>Lajur (baris di dalam bulan)</label><select class="input" id="kg-l">' + opsi([{ v: '0', l: 'Otomatis' }, { v: '1', l: 'Lajur 1 (atas)' }, { v: '2', l: 'Lajur 2' }, { v: '3', l: 'Lajur 3' }, { v: '4', l: 'Lajur 4' }], String(gy.lajur || 0)) + '</select></div></div></div>',
       foot: (i >= 0 ? '<button class="btn btn-danger" data-a="hapus" style="margin-right:auto">' + ic('trash') + 'Hapus</button>' : '') + '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('check') + 'Terapkan</button>',
       acts: {
         w: (bt) => { warna = bt.dataset.v; $$('#kg-w .swatch', m.el).forEach(x => x.classList.toggle('on', x === bt)); $('#kg-wc', m.el).value = warna; },
         i: (bt) => { ikon = bt.dataset.v; $$('#kg-i button', m.el).forEach(x => x.classList.toggle('on', x === bt)); },
-        hapus: async (bt, e, mm) => { if (!(await konfirmasi('Hapus kegiatan <b>' + esc(k.Nama) + '</b>?', { danger: true, ok: 'Hapus' }))) return; s.keg.splice(i, 1); mm.close(); this.tandai(); this.render(); },
+        hapus: async (bt, e, mm) => { if (!(await konfirmasi('Hapus kegiatan <b>' + esc(k.Nama) + '</b>?', { danger: true, ok: 'Hapus' }))) return; s.keg.splice(i, 1); if (s.teks.gaya && s.teks.gaya[k.Nama] && !s.keg.some(x => x.Nama === k.Nama)) { s.teks.gaya = Object.assign({}, s.teks.gaya); delete s.teks.gaya[k.Nama]; } mm.close(); this.tandai(); this.render(); },
         ok: (bt, e, mm) => {
           const v = { Nama: $('#kg-n', mm.el).value.trim(), Mulai: $('#kg-m', mm.el).value, Selesai: $('#kg-s', mm.el).value || $('#kg-m', mm.el).value, Warna: $('#kg-wc', mm.el).value || warna, Ikon: ikon, SubKegiatan: $('#kg-sub', mm.el).value.trim(), Tampil: $('#kg-t', mm.el).checked ? 'YA' : 'TIDAK' };
           if (!v.Nama) return toast('Nama kegiatan wajib diisi.', 'err');
           if (!v.Mulai) return toast('Tanggal mulai wajib diisi.', 'err');
           if (v.Selesai < v.Mulai) return toast('Tanggal selesai lebih awal dari tanggal mulai.', 'err');
           if (i >= 0) Object.assign(s.keg[i], v); else s.keg.push(v);
+          /* (v1.6) gaya tampilan & lajur disimpan per nama kegiatan di teks kalender */
+          const g2 = {}, gm = $('#kg-g', mm.el).value, gl = num($('#kg-l', mm.el).value, 0); if (gm) g2.mode = gm; if (gl) g2.lajur = gl;
+          s.teks.gaya = Object.assign({}, s.teks.gaya || {}); if (i >= 0 && namaLama !== v.Nama) delete s.teks.gaya[namaLama];
+          if (Object.keys(g2).length) s.teks.gaya[v.Nama] = g2; else delete s.teks.gaya[v.Nama];
           s.keg.sort(by('Mulai')); mm.close(); this.tandai(); this.render();
         }
       } });

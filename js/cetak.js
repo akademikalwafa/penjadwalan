@@ -629,9 +629,110 @@ const Doc = {
         { judul: 'SIAKAD Al Wafa Online', teks: 'Pengisian Kartu Rencana Studi (KRS), Kartu Hasil Studi (KHS), dan proses perkuliahan.', link: '', linkTeks: '', tombol: 'Akses SIAKAD' }],
       biaya: 'Batas akhir pelunasan biaya her-registrasi semester mengikuti pengumuman Bagian Keuangan. Keterlambatan berimplikasi pada penonaktifan kartu ujian.',
       catatan: ['Kehadiran minimal 75% sebagai syarat mengikuti ujian akhir semester.', 'Izin sakit wajib disertai surat keterangan dokter dan diserahkan ke Bagian Akademik.', 'Ujian susulan hanya untuk alasan yang dibenarkan dan atas persetujuan Wakil Ketua I.'],
-      motto: Dom.set('MOTTO', 'Ilmu | Akhlak | Prestasi | Untuk Umat'), mottoArab: 'العلم والأخلاق والإنجاز للأمة' };
+      motto: Dom.set('MOTTO', 'Ilmu | Akhlak | Prestasi | Untuk Umat'), mottoArab: 'العلم والأخلاق والإنجاز للأمة',
+      /* (v1.6) tampilan berwarna */
+      judulInfo: 'INFO SEMESTER ' + p.smt.toUpperCase() + ' (' + (p.smt === 'Ganjil' ? '1 - 3 - 5 - 7' : '2 - 4 - 6 - 8') + ')',
+      penting: ['Kalender akademik ini berlaku untuk seluruh program studi:', 'Semester yang ditampilkan: ' + (p.smt === 'Ganjil' ? '1 - 3 - 5 - 7 (Ganjil)' : '2 - 4 - 6 - 8 (Genap)'), 'Jadwal dapat berubah sewaktu-waktu sesuai dengan kebijakan akademik.'],
+      pentingProdi: true };
+  },
+  /* ---------- (v1.6) Kalender berwarna: tata letak, latar samar, lajur, panel ---------- */
+  KAL_PANEL: { rangkaian: 'Rangkaian Kegiatan', timeline: 'Info Semester (garis waktu)', penting: 'Informasi Penting', catatan: 'Catatan', layanan: 'Info Layanan & Biaya' },
+  tataKalBawaan() { return { tema: 'warna', porsi: 44, fsKal: 115, fsPanel: 100, minggu: true, legenda: false, panel: [{ id: 'rangkaian', on: true }, { id: 'timeline', on: true }, { id: 'penting', on: true }, { id: 'catatan', on: true, tumpuk: true }, { id: 'layanan', on: false }] }; },
+  /** Tata letak tersimpan (teks.tata) digabung bawaan & dibatasi nilainya. */
+  tataKal(t) {
+    const b = this.tataKalBawaan(), x = Object.assign({}, b, (t && t.tata) || {}), jepit = (v, lo, hi, d) => { v = num(v, d); return Math.max(lo, Math.min(hi, v)); };
+    x.tema = x.tema === 'klasik' ? 'klasik' : 'warna';
+    x.porsi = jepit(x.porsi, 30, 78, b.porsi); x.fsKal = jepit(x.fsKal, 70, 170, b.fsKal); x.fsPanel = jepit(x.fsPanel, 70, 160, b.fsPanel);
+    const ada = new Set(), pn = [];
+    (Array.isArray(x.panel) ? x.panel : []).forEach(q => { if (q && this.KAL_PANEL[q.id] && !ada.has(q.id)) { ada.add(q.id); pn.push({ id: q.id, on: q.on !== false, tumpuk: !!q.tumpuk }); } });
+    b.panel.forEach(q => { if (!ada.has(q.id)) pn.push(Object.assign({}, q)); });
+    x.panel = pn; return x;
+  },
+  /** Gaya kegiatan: 'latar' (samar di belakang, tidak memakan lajur) atau 'batang' (menimpa). Otomatis: ≥ 28 hari → latar. */
+  gayaKeg(k, t) {
+    const g = ((t && t.gaya) || {})[k.Nama] || {}, a = tgl(k.Mulai), b = tgl(k.Selesai || k.Mulai), hari = a && b ? Math.round((b - a) / 864e5) + 1 : 1;
+    return { mode: g.mode === 'latar' || g.mode === 'batang' ? g.mode : (hari >= 28 ? 'latar' : 'batang'), lajur: Math.max(0, Math.min(6, num(g.lajur, 0))), otomatis: !(g.mode === 'latar' || g.mode === 'batang'), hari };
+  },
+  warnaRgb(hex) { const h = /^#?([0-9a-f]{6})$/i.exec(String(hex || '')); const v = h ? parseInt(h[1], 16) : 0x1E3A8A; return [v >> 16 & 255, v >> 8 & 255, v & 255]; },
+  campurWarna(hex, ke, t) { const a = this.warnaRgb(hex), b = ke === 'hitam' ? [15, 23, 42] : [255, 255, 255]; return 'rgb(' + a.map((x, i) => Math.round(x + (b[i] - x) * t)).join(',') + ')'; },
+  rgbaWarna(hex, al) { return 'rgba(' + this.warnaRgb(hex).join(',') + ',' + al + ')'; },
+  rentangKal(k, opsi) {
+    const a = tgl(k.Mulai), b = tgl(k.Selesai || k.Mulai); if (!a) return '';
+    const B = opsi === 'pendek' ? BLN3 : BULAN;
+    if (k.Mulai === (k.Selesai || k.Mulai)) return a.getDate() + ' ' + B[a.getMonth()] + ' ' + a.getFullYear();
+    return a.getDate() + (a.getMonth() !== b.getMonth() || a.getFullYear() !== b.getFullYear() ? ' ' + B[a.getMonth()] + (a.getFullYear() !== b.getFullYear() ? ' ' + a.getFullYear() : '') : '') + ' – ' + b.getDate() + ' ' + B[b.getMonth()] + ' ' + b.getFullYear();
   },
   kalender(perKey, keg, teks, opt) {
+    const t = Object.assign(this.teksKalenderBawaan(perKey), teks || {});
+    return this.tataKal(t).tema === 'klasik' ? this.kalenderKlasik(perKey, keg, teks, opt) : this.kalenderWarna(perKey, keg, teks, opt);
+  },
+  kalenderWarna(perKey, keg, teks, opt) {
+    opt = opt || {};
+    const ed = opt.edit, ce = (k, v, tag, cls) => '<' + (tag || 'span') + (cls ? ' class="' + cls + '"' : '') + (ed ? ' contenteditable="true" data-k="' + k + '"' : '') + '>' + esc(v || '') + '</' + (tag || 'span') + '>';
+    const p = Dom.perObj(perKey), t = Object.assign(this.teksKalenderBawaan(perKey), teks || {}), tt = this.tataKal(t), kode = opt.kode || Cetak.kode('KAL');
+    const bulan = this.bulanKalender(perKey), ikon = (n, st) => '<svg viewBox="0 0 24 24"' + (st ? ' style="' + st + '"' : '') + '>' + (IC[n] || IC.cal) + '</svg>';
+    const list = (keg || []).map((k, i) => Object.assign({}, k, { _i: i })).filter(k => k.Mulai).sort(by('Mulai'));
+    list.forEach(k => { k._g = this.gayaKeg(k, t); });
+    const gelap = (c) => this.campurWarna(c, 'hitam', .5), pastel = (c, x) => this.campurWarna(c, 'putih', x);
+    let minRows = 0;
+    const baris = bulan.map(([y, m]) => {
+      const nHari = new Date(y, m + 1, 0).getDate(), awal = isoTgl(new Date(y, m, 1)), akhir = isoTgl(new Date(y, m, nHari));
+      const seg = [];
+      list.forEach(k => { const s0 = k.Mulai, e0 = k.Selesai || k.Mulai; if (e0 < awal || s0 > akhir) return; seg.push({ k, d0: s0 < awal ? 1 : tgl(s0).getDate(), d1: e0 > akhir ? nHari : tgl(e0).getDate(), dari: s0 < awal, lanjut: e0 > akhir }); });
+      const lat = seg.filter(x => x.k._g.mode === 'latar'), bat = seg.filter(x => x.k._g.mode !== 'latar'), lajur = [];
+      const tabrak = (a, l) => (lajur[l] || []).some(x => !(a.d1 < x.d0 || a.d0 > x.d1));
+      bat.filter(x => x.k._g.lajur).forEach(x => { x.l = x.k._g.lajur - 1; (lajur[x.l] = lajur[x.l] || []).push(x); });
+      bat.filter(x => !x.k._g.lajur).forEach(x => { let l = 0; while (tabrak(x, l)) l++; x.l = l; (lajur[l] = lajur[l] || []).push(x); });
+      const nL = Math.max(1, lajur.length); minRows += nL * 2.05 + .5;
+      const sel = Array.from({ length: 31 }, (_, i) => { const d = new Date(y, m, i + 1); return '<i class="' + (i >= nHari ? 'x' : tt.minggu && d.getDay() === 0 ? 'mg' : '') + '"></i>'; }).join('');
+      const kiri = (d) => ((d - 1) / 31 * 100).toFixed(3) + '%', lebar = (a, b) => ((b - a + 1) / 31 * 100).toFixed(3) + '%';
+      const latar = lat.map(sg => {
+        const c = sg.k.Warna || '#16A34A', next = bat.filter(b => b.d1 >= sg.d0 && b.d0 <= sg.d1).map(b => Math.max(b.d0, sg.d0)).sort((a, b) => a - b)[0];
+        const ruang = (next === undefined ? sg.d1 + 1 : next) - sg.d0, w = sg.d1 - sg.d0 + 1;
+        const lbl = ruang >= 3 ? '<span class="lb" style="max-width:' + (ruang / w * 100).toFixed(2) + '%;color:' + gelap(c) + '">' + ikon(sg.k.Ikon) + '<span class="tx">' + esc(sg.k.Nama) + (ruang >= 12 && !sg.dari ? ': ' + esc(this.rentangKal(sg.k)) : sg.dari ? ' (lanjutan)' : '') + '</span></span>' : '';
+        return '<div class="k2lt' + (sg.dari ? ' dari' : '') + (sg.lanjut ? ' lanjut' : '') + '" data-ki="' + sg.k._i + '" title="' + attr(sg.k.Nama + ' · ' + this.rentangKal(sg.k)) + '" style="left:' + kiri(sg.d0) + ';width:' + lebar(sg.d0, sg.d1) + ';background:' + this.rgbaWarna(c, .17) + ';border-color:' + this.rgbaWarna(c, .55) + '">' + lbl + '</div>';
+      }).join('');
+      const bars = bat.map(sg => {
+        const c = sg.k.Warna || '#1E3A8A', w = sg.d1 - sg.d0 + 1, rg = sg.d0 === sg.d1 ? String(sg.d0) : sg.d0 + '–' + sg.d1;
+        return '<div class="k2bar' + (sg.lanjut ? ' lanjut' : '') + (sg.dari ? ' dari' : '') + (w <= 2 ? ' sempit' : '') + '" data-ki="' + sg.k._i + '" title="' + attr(sg.k.Nama + ' · ' + this.rentangKal(sg.k)) + '" style="left:calc(' + kiri(sg.d0) + ' + 1px);width:calc(' + lebar(sg.d0, sg.d1) + ' - 2px);top:calc(' + (sg.l / nL * 100).toFixed(3) + '% + 2px);height:calc(' + (100 / nL).toFixed(3) + '% - 4px);background:' + pastel(c, .74) + ';border-color:' + this.campurWarna(c, 'hitam', .12) + ';color:' + gelap(c) + '">' +
+          ikon(sg.k.Ikon, 'color:' + this.campurWarna(c, 'hitam', .2)) + (w >= 3 ? '<span class="tx">' + esc(sg.k.Nama) + '</span>' : '') + (w >= 9 ? '<span class="rg">' + rg + '</span>' : '') + '</div>';
+      }).join('');
+      return '<div class="k2rw" data-y="' + y + '" data-m="' + m + '" data-n="' + nHari + '" style="flex:' + nL + ' 1 0;min-height:' + (nL * 2.05 + .5).toFixed(2) + 'em"><div class="bl"><b>' + BULAN[m].toUpperCase() + '</b><small>' + y + '</small></div><div class="dd"><div class="sl">' + sel + '</div><div class="k2bars">' + latar + bars + '</div></div></div>';
+    }).join('');
+    const hd = '<div class="k2hd"><div class="bl">BULAN / TGL</div><div class="dd">' + Array.from({ length: 31 }, (_, i) => '<i>' + (i + 1) + '</i>').join('') + '</div></div>';
+    const prodiL = Dom.prodi(), rangkaian = list.filter(k => k.Tampil !== 'TIDAK');
+    const centang = '<svg viewBox="0 0 24 24" class="ck"><circle cx="12" cy="12" r="10" fill="#16A34A" stroke="none"/><path d="m7.5 12.4 3 3 6-6.4" stroke="#fff" stroke-width="2.6" fill="none"/></svg>';
+    const toa = '<svg viewBox="0 0 24 24" class="toa"><path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1z" fill="#1D4ED8" stroke="#1D4ED8"/><path d="M15 9a4 4 0 0 1 0 6M18 6a8 8 0 0 1 0 12" stroke="#F59E0B" stroke-width="2.2" fill="none"/></svg>';
+    const panel = {
+      rangkaian: () => '<div class="k2pn"><div class="k2ph">' + ikon('cal') + 'RANGKAIAN KEGIATAN</div><div class="k2pb k2rk-l">' + (rangkaian.map(k => { const c = k.Warna || '#1E3A8A';
+        return '<div class="k2rk" data-ki="' + k._i + '" style="background:' + pastel(c, .85) + ';border-color:' + pastel(c, .55) + '"><span class="ik" style="color:' + this.campurWarna(c, 'hitam', .25) + '">' + ikon(k.Ikon) + '</span><div><b>' + esc(String(k.Nama).toUpperCase()) + '</b><span class="tg">' + esc(this.rentangKal(k)) + '</span>' +
+          (k.SubKegiatan ? '<ul>' + String(k.SubKegiatan).split('\n').filter(Boolean).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div></div>'; }).join('') || '<span class="faint">Belum ada kegiatan.</span>') + '</div></div>',
+      timeline: () => '<div class="k2pn"><div class="k2ph">' + ikon('clock') + ce('judulInfo', t.judulInfo) + '</div><div class="k2pb"><div class="k2tl">' + (rangkaian.map(k => { const c = k.Warna || '#1E3A8A';
+        return '<div class="k2ti" data-ki="' + k._i + '"><span class="dt" style="background:' + this.campurWarna(c, 'hitam', .08) + '">' + ikon(k.Ikon, 'color:#fff') + '</span><div><b style="color:' + gelap(c) + '">' + esc(String(k.Nama).toUpperCase()) + '</b><span class="tg">' + esc(this.rentangKal(k)) + '</span></div></div>'; }).join('') || '<span class="faint">Belum ada kegiatan.</span>') + '</div></div></div>',
+      penting: () => '<div class="k2pn"><div class="k2ph">' + ikon('info') + 'INFORMASI PENTING</div><div class="k2pb k2pt"><div class="toaw">' + toa + '</div><ul class="k2ck">' + (t.penting || []).map((x, i) => '<li>' + centang + '<div>' + ce('penting.' + i, x) +
+          (i === 0 && t.pentingProdi !== false ? '<ul class="pr">' + prodiL.map(q => '<li>' + esc((q.Jenjang || 'S1') + ' ' + q.Nama) + '</li>').join('') + '</ul>' : '') + '</div></li>').join('') +
+        (ed ? '<li class="faint">' + centang + '<div><span contenteditable="true" data-k="penting.' + (t.penting || []).length + '">+ Tambah poin…</span></div></li>' : '') + '</ul></div></div>',
+      catatan: () => '<div class="k2cat"><div class="k2ch">' + ikon('clipboard') + 'CATATAN</div><ul class="k2ck">' + (t.catatan || []).map((x, i) => '<li>' + centang + '<div>' + ce('catatan.' + i, x) + '</div></li>').join('') +
+        (ed ? '<li class="faint">' + centang + '<div><span contenteditable="true" data-k="catatan.' + (t.catatan || []).length + '">+ Tambah poin…</span></div></li>' : '') + '</ul></div>',
+      layanan: () => '<div class="k2pn"><div class="k2ph">' + ikon('info') + 'INFO LAYANAN</div><div class="k2pb">' + (t.info || []).slice(0, 2).map((b, i) => '<div class="k2ib">' + ce('info.' + i + '.judul', b.judul, 'b') + ce('info.' + i + '.teks', b.teks, 'p') +
+          (b.linkTeks || ed ? '<span class="lnk">' + ce('info.' + i + '.linkTeks', b.linkTeks || (ed ? 'Teks tautan (opsional)' : '')) + '</span>' : '') + (b.tombol || ed ? ce('info.' + i + '.tombol', b.tombol || (ed ? 'Teks tombol (opsional)' : ''), 'span', 'tb') : '') + '</div>').join('') +
+        '<div class="k2bi"><b>' + ikon('wallet') + ' INFORMASI BIAYA</b>' + ce('biaya', t.biaya, 'div') + '</div></div></div>'
+    };
+    const kolom = [];
+    tt.panel.filter(q => q.on).forEach(q => { const h = panel[q.id](); if (q.tumpuk && kolom.length) kolom[kolom.length - 1].push(h); else kolom.push([h]); });
+    const ket = tt.legenda ? '<div class="k2ket">' + [...new Map(list.map(k => [k.Warna + k.Nama, k])).values()].slice(0, 14).map(k => '<span><i style="background:' + attr(k.Warna) + '"></i>' + esc(k.Nama) + '</span>').join('') + '</div>' : '';
+    const ilu = '<svg class="k2ilu" viewBox="0 0 64 64"><rect x="4" y="10" width="46" height="44" rx="7" fill="#fff" stroke="#CBD5E1" stroke-width="2"/><path d="M4 17a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v6H4z" fill="#E11D48"/><g fill="#CBD5E1"><rect x="10" y="29" width="6" height="5" rx="1"/><rect x="19" y="29" width="6" height="5" rx="1"/><rect x="28" y="29" width="6" height="5" rx="1"/><rect x="10" y="38" width="6" height="5" rx="1"/><rect x="19" y="38" width="6" height="5" rx="1"/><rect x="10" y="46" width="6" height="4" rx="1"/></g><g fill="#fff"><circle cx="14" cy="7" r="2.6"/><circle cx="25" cy="7" r="2.6"/><circle cx="36" cy="7" r="2.6"/></g><g stroke="#E11D48" stroke-width="2.4" stroke-linecap="round"><path d="M14 4v6M25 4v6M36 4v6"/></g><circle cx="46" cy="46" r="14" fill="#1D4ED8"/><circle cx="46" cy="46" r="11" fill="none" stroke="#fff" stroke-width="1.6"/><path d="M46 38v8l5 3" stroke="#fff" stroke-width="2.6" fill="none" stroke-linecap="round"/></svg>';
+    const html = '<div class="k2h"><div class="l"><div class="lg">' + Cetak.logo() + '</div><div class="nm"><b>' + esc(this.kampus().toUpperCase()) + '</b><div class="ps"><small>Program Studi :</small><div class="ch">' + prodiL.map(q => '<span>' + esc((q.Jenjang || 'S1') + ' ' + q.Nama) + '</span>').join('') + '</div></div></div></div>' +
+      '<div class="r"><div class="tt"><h1>KALENDER AKADEMIK <span>T.A ' + esc(p.ta) + '</span></h1><div class="pill">' + ce('label', t.label) + '</div></div>' + ilu + '</div></div>' +
+      '<div class="k2band"></div>' +
+      '<div class="k2sec"><span>' + ikon('grid') + 'GAMBARAN KEGIATAN</span></div>' +
+      '<div class="k2gk" style="height:' + tt.porsi + '%;min-height:' + (minRows + 2.4).toFixed(2) + 'em;font-size:' + (tt.fsKal / 100).toFixed(2) + 'em">' + hd + '<div class="k2rows">' + baris + '</div></div>' + ket +
+      '<div class="k2pan" style="grid-template-columns:repeat(' + Math.max(1, kolom.length) + ',minmax(0,1fr));font-size:' + (tt.fsPanel / 100).toFixed(2) + 'em">' + kolom.map(c => '<div class="k2col">' + c.join('') + '</div>').join('') + '</div>' +
+      '<div class="k2f"><div>' + this.vbox(kode, 'Kalender resmi ' + this.kampus()) + '</div><div class="m"><span class="ar arab">' + ce('mottoArab', t.mottoArab) + '</span><b>' + ce('motto', t.motto) + '</b></div><div class="k">' + esc(this.kampus()) + '<br>' + esc(this.alamat()) + '</div></div>';
+    return { judul: 'Kalender Akademik ' + p.smt + ' ' + p.ta, nama: 'Kalender Akademik ' + p.smt + ' ' + p.ta.replace('/', '-'), html, halaman: [Cetak.halaman(html, true, 'kl2', { fs: 13, min: 6 })],
+      dok: { kode, jenis: 'KALENDER', judul: 'Kalender Akademik ' + p.smt + ' ' + p.ta, ringkasan: { semester: p.smt, jumlah: list.length + ' kegiatan' } } };
+  },
+  kalenderKlasik(perKey, keg, teks, opt) {
     opt = opt || {};
     const ed = opt.edit, ce = (k, v, tag, cls) => '<' + (tag || 'span') + (cls ? ' class="' + cls + '"' : '') + (ed ? ' contenteditable="true" data-k="' + k + '"' : '') + '>' + esc(v || '') + '</' + (tag || 'span') + '>';
     const p = Dom.perObj(perKey), t = Object.assign(this.teksKalenderBawaan(perKey), teks || {}), kode = opt.kode || Cetak.kode('KAL');

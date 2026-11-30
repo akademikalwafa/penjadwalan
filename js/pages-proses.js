@@ -414,16 +414,17 @@ defPage('jadwal', {
     if (r.success) toast(pesan || 'Tersimpan & tersinkron ke Realisasi Kurikulum.');
     return r;
   },
-  gantiDosen(u) {
+  gantiDosen(u, perKey) {
+    const perG = perKey || App.periode.disusun.key;
     const opt = (cur, kec) => '<option value="">— pilih —</option>' + Dom.dosenPola(u.pola).filter(d => d.ID !== kec).map(d => { const n = Dom.sedia(d, u.pola).size; return '<option value="' + attr(d.ID) + '"' + (d.ID === cur ? ' selected' : '') + '>' + esc(d.Nama) + ' · ' + n + ' sesi</option>'; }).join('');
-    Modal.buka({ title: 'Ganti dosen pengampu', sub: esc(u.kur.NamaMK) + ' · ' + esc(Dom.rombelLabel(u.prodi, u.angkatan, u.kelas, App.periode.disusun.key)), icon: 'user',
+    Modal.buka({ title: 'Ganti dosen pengampu', sub: esc(u.kur.NamaMK) + ' · ' + esc(Dom.rombelLabel(u.prodi, u.angkatan, u.kelas, perG)), icon: 'user',
       body: '<div class="alert info">' + ic('swap') + '<div>Perubahan langsung tersimpan dan tersinkron dua arah ke Realisasi Kurikulum' + (u.gabung ? ' (berlaku untuk semua kelas gabungan)' : '') + '.</div></div><div class="stack"><div class="field"><label>' + (u.tahfidz ? 'Dosen 1' : 'Dosen pengampu') + '</label><select class="input" id="gd-1">' + opt(u.r.Dosen1, '') + '</select></div>' +
         (u.tahfidz ? '<div class="field"><label>Dosen 2 (tahfidz)</label><select class="input" id="gd-2">' + opt(u.r.Dosen2, '') + '</select></div>' : '') + '</div>',
       foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('save') + 'Simpan</button>',
       acts: { ok: async (b, e, m) => {
         const d1 = $('#gd-1', m.el).value, d2 = u.tahfidz ? $('#gd-2', m.el).value : '';
         if (d2 && d2 === d1) return toast('Dosen 1 dan Dosen 2 tidak boleh sama.', 'err');
-        const ids = u.gabung ? Dom.units(App.periode.disusun.key).filter(x => x.gabung === u.gabung).map(x => x.id) : [u.id];
+        const ids = u.gabung ? Dom.units(perG).filter(x => x.gabung === u.gabung).map(x => x.id) : [u.id];
         const r = await denganSibuk(b, 'Menyimpan…', () => this.simpanRealisasi(ids.map(id => Object.assign({ ID: id, Dosen1: d1 }, u.tahfidz ? { Dosen2: d2 } : {}))));
         if (r.success) m.close();
       } } });
@@ -517,13 +518,28 @@ defPage('jadwal', {
    ===================================================================== */
 defPage('ujian', {
   deps: ['Ujian', 'Jadwal', 'Realisasi', 'Kurikulum', 'Dosen', 'Pengaturan', 'JamSesi'], refreshTabel: ['Ujian', 'Jadwal', 'Realisasi'],
-  st: { jenis: 'UTS', pola: 'Reguler', kerja: {} },
-  w() { const k = this.st.jenis; if (!this.st.kerja[k]) this.st.kerja[k] = { map: null, kotor: false }; return this.st.kerja[k]; },
-  isDirty() { return ['UTS', 'UAS'].some(k => this.st.kerja[k] && this.st.kerja[k].kotor); },
-  dirtyInfo() { return { judul: 'Jadwal ujian ' + ['UTS', 'UAS'].filter(k => this.st.kerja[k] && this.st.kerja[k].kotor).join(' & ') + ' belum disimpan', sub: '' }; },
-  buang() { ['UTS', 'UAS'].forEach(k => { if (this.st.kerja[k]) { this.st.kerja[k].map = null; this.st.kerja[k].kotor = false; } }); this.render(); },
+  st: { jenis: 'UTS', pola: 'Reguler', kerja: {}, per: '' },
+  /* (v1.6) Generate Ujian dapat dibuka untuk semester berjalan (mis. UAS Ganjil) saat semester berikutnya sedang disusun. */
+  perPilihan() { const p = App.periode; return p.persiapan ? [p.berjalan.key, p.disusun.key] : [p.disusun.key]; },
+  per() {
+    const l = this.perPilihan();
+    if (!l.includes(this.st.per)) { const p = App.periode; this.st.per = p.persiapan && !Dom.adaJadwal(p.disusun.key) && Dom.adaJadwal(p.berjalan.key) ? p.berjalan.key : p.disusun.key; }
+    return this.st.per;
+  },
+  kerjaKotor() { return Object.keys(this.st.kerja).filter(k => this.st.kerja[k] && this.st.kerja[k].kotor); },
+  w() { const k = this.per() + '|' + this.st.jenis; if (!this.st.kerja[k]) this.st.kerja[k] = { map: null, kotor: false }; return this.st.kerja[k]; },
+  isDirty() { return this.kerjaKotor().length > 0; },
+  dirtyInfo() { return { judul: 'Jadwal ujian ' + this.kerjaKotor().map(k => k.split('|')[1] + ' ' + Dom.perLabel(k.split('|')[0])).join(' & ') + ' belum disimpan', sub: '' }; },
+  buang() { Object.keys(this.st.kerja).forEach(k => { this.st.kerja[k].map = null; this.st.kerja[k].kotor = false; }); this.render(); },
+  pemilihPer() {
+    const l = this.perPilihan(); if (l.length < 2) return '';
+    const p = App.periode, cur = this.per();
+    return '<div class="card card-b uj-per" style="margin-bottom:14px"><div class="row"><span class="lbl">' + ic('cal', 'ic-sm') + ' PERIODE UJIAN:</span><div class="seg">' + l.map(k => { const ber = k === p.berjalan.key, ada = Dom.adaJadwal(k);
+      return '<button data-a="perU" data-v="' + attr(k) + '" class="' + (k === cur ? 'on' : '') + '">' + esc(Dom.perLabel(k)) + ' <small>(' + (ber ? 'Berjalan' : 'Sedang disusun') + (ada ? '' : ' · belum ada jadwal') + ')</small></button>'; }).join('') + '</div><span class="sp"></span>' +
+      '<span class="muted" style="font-size:12.5px">' + (cur === p.berjalan.key ? 'Jadwal ujian semester berjalan — data penyusunan ' + esc(Dom.perLabel(p.disusun.key)) + ' (kurikulum, pengampu, jadwal) tetap aman dan tidak berubah.' : 'Pilih ' + esc(Dom.perLabel(p.berjalan.key)) + ' untuk menyusun / mencetak UTS–UAS semester yang sedang berjalan.') + '</span></div></div>';
+  },
   siapkan() {
-    const w = this.w(), per = App.periode.disusun.key;
+    const w = this.w(), per = this.per();
     if (w.map && w.kotor) return w;
     w.map = new Map();
     DB.rows('Ujian').filter(j => j.TA + ' ' + j.Semester === per && j.Jenis === this.st.jenis).forEach(j => w.map.set(j.RealisasiID, { k: j.RealisasiID, uid: j.RealisasiID, pola: j.Pola, hari: j.Hari, sesi: j.Sesi, catatan: j.Catatan, posisi: 'GRID' }));
@@ -533,11 +549,11 @@ defPage('ujian', {
   onShow() { GridView.terap(this.el); },
   render() {
     const gul = GridView.ambil(this.el, 'uj|' + this.st.jenis + '|' + this.st.pola);
-    const s = this.st, per = App.periode.disusun.key, adaJ = Dom.adaJadwal(per), um = Dom.unitMap(per);
-    const head = kepala({ crumb: ['Proses', 'Generate Ujian', 'T.A. ' + App.periode.disusun.ta + ' (' + App.periode.disusun.smt + ')'], judul: 'Generate Ujian (UTS &amp; UAS)', badge: ' <span class="badge info sq">' + esc(Dom.perLabel(per)) + '</span>',
+    const s = this.st, per = this.per(), po = Dom.perObj(per), adaJ = Dom.adaJadwal(per), um = Dom.unitMap(per);
+    const head = kepala({ crumb: ['Proses', 'Generate Ujian', 'T.A. ' + po.ta + ' (' + po.smt + ')'], judul: 'Generate Ujian (UTS &amp; UAS)', badge: ' <span class="badge info sq">' + esc(Dom.perLabel(per)) + '</span>' + (App.periode.persiapan && per === App.periode.berjalan.key ? ' <span class="badge ok dot">Semester berjalan</span>' : ''),
       desc: 'Penyusunan jadwal ujian otomatis yang mengikuti jadwal perkuliahan. Semua mata kuliah dianggap 2 SKS (90 menit); mata kuliah tahfidz tidak ditampilkan.',
-      aksi: btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (this.w().kotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel" ' + (adaJ ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak" ' + (adaJ ? '' : 'disabled') + '>' + ic('printer') + 'Cetak (A4)</button><button class="btn btn-primary" data-a="generate" ' + (adaJ ? '' : 'disabled') + '>' + ic('zap') + 'Generate Ujian Otomatis</button>' });
-    if (!adaJ) { this.el.innerHTML = head + '<div class="card card-b">' + kosong('<b>Generate Ujian aktif setelah Generate Jadwal disimpan.</b><br>Susun dan simpan jadwal perkuliahan ' + esc(Dom.perLabel(per)) + ' terlebih dahulu.<br><br><button class="btn btn-primary" data-a="nav" data-to="jadwal/reguler">' + ic('calplus') + 'Buka Generate Jadwal</button>', 'lock') + '</div>'; return; }
+      aksi: btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (this.isDirty() ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel" ' + (adaJ ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak" ' + (adaJ ? '' : 'disabled') + '>' + ic('printer') + 'Cetak (A4)</button><button class="btn btn-primary" data-a="generate" ' + (adaJ ? '' : 'disabled') + '>' + ic('zap') + 'Generate Ujian Otomatis</button>' });
+    if (!adaJ) { this.el.innerHTML = head + this.pemilihPer() + '<div class="card card-b">' + kosong('<b>Generate Ujian aktif setelah Generate Jadwal disimpan.</b><br>Susun dan simpan jadwal perkuliahan ' + esc(Dom.perLabel(per)) + ' terlebih dahulu.<br><br><button class="btn btn-primary" data-a="nav" data-to="jadwal/reguler">' + ic('calplus') + 'Buka Generate Jadwal</button>', 'lock') + '</div>'; return; }
     const w = this.siapkan(), items = [...w.map.values()], pola = s.pola;
     const nonTahfidz = Dom.units(per).filter(u => !u.tahfidz && Dom.jadwalGrid(per).has(u.id)), tahfidz = Dom.units(per).filter(u => u.tahfidz);
     const sesiUtama = items.filter(x => x.pola === 'Reguler' && (um.get(x.uid) || {}).prodi !== 'IAT'), pctUtama = pct(sesiUtama.filter(x => +x.sesi <= 2).length, sesiUtama.length);
@@ -548,9 +564,9 @@ defPage('ujian', {
     const kartu = (x) => { const u = um.get(x.uid); if (!u) return ''; const m = cek.masalah.get(x.uid + '#' + x.hari + '|' + x.sesi) || [];
       return '<div class="sgc' + (m.length ? ' konflik' : '') + (/BENTROK/.test(x.catatan || '') ? ' warn' : '') + '" data-k="' + attr(x.k) + '" style="--dc:' + Dom.warnaDosen(u.dosen[0]) + '" title="' + attr(u.kur.NamaMK + (x.catatan ? '\n' + x.catatan : '') + (m.length ? '\n⚠ ' + m.join('\n⚠ ') : '')) + '"><div class="top"><span class="sks">2 SKS · 90 Mnt</span>' + (u.gabung ? '<span class="flag gb">Gabung</span>' : '') + '</div><div class="mk">' + esc(u.kur.NamaMK) + '</div><div class="ds">Penguji: ' + esc(Dom.dosenTeks(u, ' & ')) + '</div>' + (x.catatan ? '<div class="t-sub" style="font-size:10px">' + esc(x.catatan) + '</div>' : '') + (m.length ? '<div class="why">⚠ ' + esc(m[0]) + '</div>' : '') + '</div>'; };
     this._items = w.map;
-    this.el.innerHTML = head +
-      '<div class="tabcards"><button class="' + (s.jenis === 'UTS' ? 'on' : '') + '" data-a="jenis" data-v="UTS"><span class="ik">' + ic('filetext') + '</span><span><b>UTS (Ujian Tengah Semester)</b><small>' + (this.st.kerja.UTS && this.st.kerja.UTS.kotor ? 'Belum disimpan' : DB.rows('Ujian').some(j => j.TA + ' ' + j.Semester === per && j.Jenis === 'UTS') ? 'Tersimpan' : 'Belum disusun') + '</small></span></button>' +
-      '<button class="' + (s.jenis === 'UAS' ? 'on' : '') + '" data-a="jenis" data-v="UAS"><span class="ik">' + ic('award') + '</span><span><b>UAS (Ujian Akhir Semester)</b><small>' + (this.st.kerja.UAS && this.st.kerja.UAS.kotor ? 'Belum disimpan' : DB.rows('Ujian').some(j => j.TA + ' ' + j.Semester === per && j.Jenis === 'UAS') ? 'Tersimpan' : 'Belum disusun') + '</small></span></button>' +
+    this.el.innerHTML = head + this.pemilihPer() +
+      '<div class="tabcards"><button class="' + (s.jenis === 'UTS' ? 'on' : '') + '" data-a="jenis" data-v="UTS"><span class="ik">' + ic('filetext') + '</span><span><b>UTS (Ujian Tengah Semester)</b><small>' + ((this.st.kerja[per + '|UTS'] || {}).kotor ? 'Belum disimpan' : DB.rows('Ujian').some(j => j.TA + ' ' + j.Semester === per && j.Jenis === 'UTS') ? 'Tersimpan' : 'Belum disusun') + '</small></span></button>' +
+      '<button class="' + (s.jenis === 'UAS' ? 'on' : '') + '" data-a="jenis" data-v="UAS"><span class="ik">' + ic('award') + '</span><span><b>UAS (Ujian Akhir Semester)</b><small>' + ((this.st.kerja[per + '|UAS'] || {}).kotor ? 'Belum disimpan' : DB.rows('Ujian').some(j => j.TA + ' ' + j.Semester === per && j.Jenis === 'UAS') ? 'Tersimpan' : 'Belum disusun') + '</small></span></button>' +
       '<div class="alert info" style="margin:0">' + ic('info') + '<div><b>Ketentuan PRD 5.11:</b> Mata kuliah tahfidz dikecualikan dari matriks ujian tertulis. MK yang muncul di 2–3 hari kuliah dicantumkan sekali.</div></div></div>' +
       '<div class="kpis">' + kpi({ lb: 'Total Mata Uji Terplot', vl: items.length + '<small>/ ' + nonTahfidz.length + ' MK</small>', ic: 'listcheck', bar: pct(items.length, nonTahfidz.length), ft: items.length >= nonTahfidz.length ? 'Lengkap' : 'Generate untuk melengkapi' }) +
       kpi({ lb: 'Normalisasi SKS & Tahfidz', vl: tahfidz.length + '<small>MK tahfidz</small>', ic: 'filter', cls: 'orange', ft: 'Tidak masuk ujian tertulis · semua MK = 2 SKS' }) +
@@ -572,7 +588,7 @@ defPage('ujian', {
     App.savebar(this);
   },
   jatuh(it, t) {
-    const w = this.w(), um = Dom.unitMap(App.periode.disusun.key), [hari, sesi] = t.slot.split('|'), u = um.get(it.uid);
+    const w = this.w(), um = Dom.unitMap(this.per()), [hari, sesi] = t.slot.split('|'), u = um.get(it.uid);
     const occ = [...w.map.values()].filter(x => x.k !== it.k && x.pola === it.pola && x.hari === hari && String(x.sesi) === sesi && (um.get(x.uid) || {}).rombel === u.rombel);
     const lama = { hari: it.hari, sesi: it.sesi };
     it.hari = hari; it.sesi = sesi; it.catatan = 'Diatur manual';
@@ -580,29 +596,30 @@ defPage('ujian', {
     w.kotor = true; this.render();
   },
   menu(it, x, y) {
-    const u = Dom.unitMap(App.periode.disusun.key).get(it.uid); if (!u) return;
-    Ctx.buka(x, y, [{ head: u.kur.NamaMK }, { label: 'Ganti penguji / dosen…', icon: 'user', fn: () => Pages.jadwal.gantiDosen(u) }, { label: 'Lihat di Realisasi Kurikulum', icon: 'ext', fn: () => App.nav('realisasi', { q: u.kur.KodeMK }) }]);
+    const per = this.per(), u = Dom.unitMap(per).get(it.uid); if (!u) return;
+    Ctx.buka(x, y, [{ head: u.kur.NamaMK }, { label: 'Ganti penguji / dosen…', icon: 'user', fn: () => Pages.jadwal.gantiDosen(u, per) }].concat(per === App.periode.disusun.key ? [{ label: 'Lihat di Realisasi Kurikulum', icon: 'ext', fn: () => App.nav('realisasi', { q: u.kur.KodeMK }) }] : []));
   },
   acts: {
     jenis(b) { this.st.jenis = b.dataset.v; this.render(); },
+    perU(b) { this.st.per = b.dataset.v; this.render(); },
     pola(b) { this.st.pola = b.dataset.v; this.render(); },
     async generate(b) {
       const w = this.w();
       if (w.map && w.map.size && !(await konfirmasi('Susun ulang jadwal ' + this.st.jenis + '? Pengaturan manual akan diganti hasil otomatis.', { ok: 'Generate', icon: 'zap' }))) return;
-      const r = await denganSibuk(b, 'Menyusun…', () => api('ujian.generate', { jenis: this.st.jenis }));
+      const r = await denganSibuk(b, 'Menyusun…', () => api('ujian.generate', { jenis: this.st.jenis, periode: this.per() }));
       if (!r.success) return;
       w.map = new Map(); r.data.entri.forEach(e => w.map.set(e.RealisasiID, { k: e.RealisasiID, uid: e.RealisasiID, pola: e.Pola, hari: e.Hari, sesi: String(e.Sesi), catatan: e.Catatan, posisi: 'GRID' }));
       w.kotor = true; this.render(); toast(r.message + ' Periksa lalu tekan Simpan.');
     },
     simpan(b) { this.simpan(b); },
     async excel() {
-      const per = App.periode.disusun.key, um = Dom.unitMap(per), items = [...this.siapkan().map.values()];
+      const per = this.per(), um = Dom.unitMap(per), items = [...this.siapkan().map.values()];
       const rows = [['Jenis', 'Pola', 'Hari', 'Sesi', 'Jam', 'Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'Penguji', 'Catatan']];
       items.sort((a, b) => (URUT_HARI[a.hari] || 9) - (URUT_HARI[b.hari] || 9) || a.sesi - b.sesi).forEach(x => { const u = um.get(x.uid); if (!u) return; rows.push([this.st.jenis, x.pola, x.hari, x.sesi, Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), x.catatan || '']); });
       await Excel.tulis('Jadwal ' + this.st.jenis + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: this.st.jenis, rows, lebar: [6, 9, 9, 5, 13, 24, 16, 5, 10, 36, 32, 30] }]);
     },
     cetak() {
-      const per = App.periode.disusun.key, jenis = this.st.jenis, items = [...this.siapkan().map.values()];
+      const per = this.per(), jenis = this.st.jenis, items = [...this.siapkan().map.values()];
       if (!items.length) return toast('Belum ada jadwal ' + jenis + '. Jalankan Generate Ujian.', 'warn');
       const pola = ['Reguler', 'Hybrid'].filter(p => items.some(x => x.pola === p));
       Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis, sub: Dom.perLabel(per) + ' · satu lembar A4 per pola', periode: per, folder: 'Ujian', prefix: 'UJN', jenis: 'UJIAN', namaFile: 'Jadwal ' + jenis + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false,
@@ -610,15 +627,191 @@ defPage('ujian', {
     }
   },
   async simpan(btn) {
-    for (const jenis of ['UTS', 'UAS']) {
-      const w = this.st.kerja[jenis]; if (!w || !w.kotor) continue;
+    for (const kunci of this.kerjaKotor()) {
+      const w = this.st.kerja[kunci], [periode, jenis] = kunci.split('|');
       const entri = [...w.map.values()].map(x => ({ RealisasiID: x.uid, Pola: x.pola, Hari: x.hari, Sesi: x.sesi, Catatan: x.catatan || '' }));
-      const kirim = (pk) => api('ujian.simpan', { jenis, entri, base: { Ujian: DB.ver.Ujian }, paksa: !!pk }, { silent: true });
+      const kirim = (pk) => api('ujian.simpan', { jenis, periode, entri, base: { Ujian: DB.ver.Ujian }, paksa: !!pk }, { silent: true });
       let r = await denganSibuk(btn, 'Menyimpan…', () => kirim(false));
       if (r.code === 'CONFLICT') r = await tanganiKonflik(r, () => kirim(true));
       if (!r.success) { if (r.code !== 'CONFLICT') toast(r.message, 'err'); return false; }
       w.kotor = false; w.map = null; toast(r.message);
     }
     this.render(); return true;
+  }
+});
+
+/* =====================================================================
+   (v1.6) SEMESTER LAMPAU — khusus Admin Utama
+   Isi kurikulum & dosen pengampu semester sebelum semester berjalan
+   (tanpa jadwal hari/jam), lalu Finalkan → terbaca di Pelaporan PDDIKTI.
+   ===================================================================== */
+defPage('lampau', {
+  admin: true,
+  deps: ['Kurikulum', 'Realisasi', 'Angkatan', 'Prodi', 'Kelas', 'Dosen', 'Jadwal', 'Pddikti'], refreshTabel: ['Kurikulum', 'Realisasi', 'Dosen'],
+  st: { per: '', prodi: '', semua: false, cek: {}, dsn: {}, auto: true, q: '' },
+  isDirty() { return Object.keys(this.st.cek).length + Object.keys(this.st.dsn).length > 0; },
+  dirtyInfo() { const a = Object.keys(this.st.cek).length, b = Object.keys(this.st.dsn).length; return { judul: [a ? a + ' centang MK' : '', b ? b + ' dosen pengampu' : ''].filter(Boolean).join(' · ') + ' belum disimpan', sub: 'Semester lampau ' + Dom.perLabel(this.st.per) + ' — tidak mengubah semester berjalan/disusun.' }; },
+  buang() { this.st.cek = {}; this.st.dsn = {}; this.render(); },
+  urut(k) { const p = Dom.perObj(k); return parseInt(p.ta, 10) * 2 + (p.smt === 'Genap' ? 1 : 0); },
+  daftarPer() {
+    const batas = this.urut(App.periode.berjalan.key), ang = Dom.angkatanSemua().map(a => num(a.Tahun, 0)).filter(Boolean), set = new Set();
+    const awal = ang.length ? Math.min(...ang) : parseInt(App.periode.berjalan.ta, 10) - 4;
+    for (let y = awal; y <= parseInt(App.periode.berjalan.ta, 10); y++) ['Ganjil', 'Genap'].forEach(sm => { const k = y + '/' + (y + 1) + ' ' + sm; if (this.urut(k) < batas) set.add(k); });
+    DB.rows('Realisasi').forEach(r => { const k = r.TA + ' ' + r.Semester; if (/^\d{4}\/\d{4} (Ganjil|Genap)$/.test(k) && this.urut(k) < batas) set.add(k); });
+    return [...set].sort((a, b) => this.urut(b) - this.urut(a));
+  },
+  per() {
+    const l = this.daftarPer();
+    if (!l.includes(this.st.per)) this.st.per = l[0] || '';
+    return this.st.per;
+  },
+  real(per) { return Dom.memo('lp_real_' + per, () => { const m = new Map(); (Lampau.rows(per) || []).forEach(r => { if (r.TA + ' ' + r.Semester === per) m.set(r.KurikulumID, r); }); return m; }); },
+  dicentang(k) { return k.ID in this.st.cek ? this.st.cek[k.ID] : (k.Dicentang === 'YA' && k.DibukaPada === this.st.per); },
+  final(k) { return k.Permanen === 'YA' && k.DibukaPada === this.st.per && k.Dicentang === 'YA'; },
+  /** Alasan baris tidak dapat diubah ('' = boleh). */
+  kunci(k) {
+    const per = this.st.per;
+    if (this.final(k)) return 'Sudah final';
+    if (k.Permanen === 'YA') return 'Permanen di ' + Dom.perLabel(k.DibukaPada || '-');
+    if (k.Dicentang === 'YA' && k.DibukaPada && k.DibukaPada !== per) return 'Sudah dibuka di ' + Dom.perLabel(k.DibukaPada);
+    return '';
+  },
+  dosenVal(k) { const x = this.st.dsn[k.ID], r = this.real(this.st.per).get(k.ID) || {}; return x || { Dosen1: r.Dosen1 || '', Dosen2: r.Dosen2 || '' }; },
+  setDosen(k, f, v) {
+    const r = this.real(this.st.per).get(k.ID) || {}, x = Object.assign({}, this.dosenVal(k)); x[f] = v;
+    if (x.Dosen1 === (r.Dosen1 || '') && x.Dosen2 === (r.Dosen2 || '')) delete this.st.dsn[k.ID]; else this.st.dsn[k.ID] = x;
+  },
+  setCek(k, on) { const asli = k.Dicentang === 'YA' && k.DibukaPada === this.st.per; if (on === asli) delete this.st.cek[k.ID]; else this.st.cek[k.ID] = on; },
+  /** Angkatan yang kuliah pada periode itu (semester 1–14) dan punya kurikulum di prodi terpilih. */
+  angkatanPer(per, prodi) {
+    const kur = DB.rows('Kurikulum');
+    return [...new Set(kur.filter(k => k.Prodi === prodi).map(k => String(k.Angkatan)))].filter(th => { const sm = Dom.semMhs(th, per); return sm >= 1 && sm <= 14; }).sort((a, b) => num(b) - num(a));
+  },
+  render() {
+    const s = this.st, per = this.per(), d0 = App.periode;
+    const head = kepala({ crumb: ['Proses', 'Semester Lampau', per ? Dom.perLabel(per) : '—'], judul: 'Semester Lampau', badge: ' <span class="badge navy sq">' + ic('lock', 'ic-sm') + 'Khusus Admin Utama</span>' + (per ? ' <span class="badge orange sq">' + esc(Dom.perLabel(per)) + '</span>' : ''),
+      desc: 'Isi mata kuliah dan dosen pengampu semester-semester sebelum ' + Dom.perLabel(d0.berjalan.key) + ' (tanpa jadwal hari/jam), lalu Finalkan agar terbaca di Pelaporan PDDIKTI.',
+      aksi: btnRefresh(false) + '<button class="btn" data-a="kePddikti" ' + (per ? '' : 'disabled') + '>' + ic('report') + 'Lihat di PDDIKTI</button><button class="btn btn-primary" data-a="simpan" ' + (this.isDirty() ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button>' });
+    if (!per) { this.el.innerHTML = head + '<div class="card card-b">' + kosong('Belum ada angkatan terdaftar. Tambahkan angkatan & kurikulumnya di menu Kurikulum.', 'history') + '</div>'; App.savebar(this); return; }
+    if (!Lampau.data[per]) { this.el.innerHTML = head + '<div class="card card-b">' + kosong('Memuat data ' + esc(Dom.perLabel(per)) + '…', 'history') + '</div>'; Lampau.ambil(per).then(() => { if (App.cur === this && this.st.per === per) this.render(); }); return; }
+    const prodiL = Dom.prodi(); if (!prodiL.some(p => p.Kode === s.prodi)) s.prodi = (prodiL[0] || {}).Kode || '';
+    const adaJ = !!Lampau.data[per].jadwal, kurPer = DB.rows('Kurikulum').filter(k => k.Dicentang === 'YA' && k.DibukaPada === per), real = this.real(per);
+    const nFinal = kurPer.filter(k => k.Permanen === 'YA').length, nDosen = kurPer.filter(k => (real.get(k.ID) || {}).Dosen1).length;
+    const opsiPer = this.daftarPer().map(k => ({ v: k, l: Dom.perLabel(k) + (Lampau.data[k] && Lampau.data[k].jadwal ? ' (sudah memakai Generate Jadwal)' : '') }));
+    const ctl = '<div class="card card-b" style="margin-bottom:14px"><div class="row"><div class="field" style="min-width:260px"><label>Periode lampau</label><select class="input" data-ch="per">' + opsi(opsiPer, per) + '</select></div>' +
+      '<div class="field"><label>Program studi</label><div class="row gap-s">' + prodiL.map(p => '<button class="chip ' + (s.prodi === p.Kode ? 'on' : '') + '" data-a="prodi" data-v="' + attr(p.Kode) + '">' + dotProdi(p.Kode) + ' ' + esc(p.Kode) + '</button>').join('') + '</div></div><span class="sp"></span>' +
+      '<div class="stack" style="gap:6px"><label class="chk"><input type="checkbox" data-ch="semua" ' + (s.semua ? 'checked' : '') + '> Tampilkan MK semua semester kurikulum</label><label class="chk"><input type="checkbox" data-ch="auto" ' + (s.auto ? 'checked' : '') + '> Dosen terisi otomatis ke kelas lain (kode MK sama) yang masih kosong</label></div>' +
+      '<div class="input-ic" style="width:min(240px,100%)">' + ic('search') + '<input class="input" data-in="q" placeholder="Cari MK / kode…" value="' + attr(s.q) + '"></div></div></div>';
+    const kpis = '<div class="kpis">' + kpi({ lb: 'MK Dibuka', vl: kurPer.length + '<small>baris · semua prodi</small>', ic: 'book' }) + kpi({ lb: 'Dosen Terisi', vl: nDosen + '<small>/ ' + kurPer.length + '</small>', ic: 'usercheck', cls: nDosen === kurPer.length && kurPer.length ? 'ok' : 'warn', bar: pct(nDosen, kurPer.length), barCls: 'ok' }) +
+      kpi({ lb: 'Final', vl: nFinal + '<small>/ ' + kurPer.length + '</small>', ic: 'okc', cls: nFinal && nFinal === kurPer.length ? 'ok' : '', ft: nFinal ? 'terbaca di Pelaporan PDDIKTI' : 'belum ada yang final' }) +
+      kpi({ lb: 'Periode', vl: esc(Dom.perObj(per).smt) + '<small>' + esc(Dom.perObj(per).ta) + '</small>', ic: 'history', ft: 'sebelum ' + Dom.perLabel(d0.berjalan.key) }) + '</div>';
+    const info = '<div class="alert info">' + ic('history') + '<div style="flex:1"><b>Cara pakai:</b> pilih periode lampau → centang mata kuliah yang dipelajari tiap angkatan (semester dihitung otomatis) → isi dosen pengampu → <b>Simpan</b> → <b>Finalkan</b>. Data final terbaca di <a href="#/pddikti">Pelaporan PDDIKTI</a> (pilih <i>Lampau · ' + esc(Dom.perLabel(per)) + '</i>). Menu ini tidak membuat jadwal hari/jam dan tidak mengubah ' + esc(Dom.perLabel(d0.berjalan.key)) + (d0.persiapan ? ' maupun ' + esc(Dom.perLabel(d0.disusun.key)) : '') + '.</div></div>';
+    if (adaJ) { this.el.innerHTML = head + ctl + '<div class="card card-b">' + kosong('<b>' + esc(Dom.perLabel(per)) + '</b> sudah disusun lewat Generate Jadwal — kurikulum &amp; pengampunya mengikuti jadwal tersimpan.<br>Laporannya dapat langsung dibuka di Pelaporan PDDIKTI.<br><br><button class="btn btn-primary" data-a="kePddikti">' + ic('report') + 'Buka Pelaporan PDDIKTI</button>', 'cal') + '</div>'; App.savebar(this); return; }
+    const opsD = (v, ph) => '<option value="">' + ph + '</option>' + Dom.dosen().map(x => '<option value="' + attr(x.ID) + '"' + (x.ID === v ? ' selected' : '') + '>' + esc(x.Nama) + (String(x.NIDN || '').replace(/\D/g, '').length >= 8 ? '' : ' (tanpa NIDN)') + '</option>').join('');
+    const angL = this.angkatanPer(per, s.prodi), kurP = DB.rows('Kurikulum').filter(k => k.Prodi === s.prodi), kelasUrut = (a, b) => num(Dom.kelasObj(a).Urutan, 99) - num(Dom.kelasObj(b).Urutan, 99) || String(a).localeCompare(b);
+    const kartu = (th) => {
+      const sm = Dom.semMhs(th, per), mk = kurP.filter(k => String(k.Angkatan) === th), arsip = Dom.angkatanArsip().has(th);
+      const tampil = mk.filter(k => (s.semua || String(k.Semester) === String(sm) || this.dicentang(k) || k.DibukaPada === per) && cocok(k.KodeMK + ' ' + k.NamaMK + ' ' + (k.NamaArab || ''), s.q));
+      const buka = mk.filter(k => this.dicentang(k)), fin = mk.filter(k => this.final(k)), tanpaD = buka.filter(k => !this.dosenVal(k).Dosen1), sks = [...new Map(buka.map(k => [k.KodeMK, num(k.SKS, 0)])).values()].reduce((a, b) => a + b, 0);
+      const kelas = [...new Set(tampil.map(k => k.Kelas))].sort(kelasUrut);
+      const baris = kelas.map(kl => '<tr class="lp-kls"><td colspan="8">' + badgeKelas(kl) + ' <span class="faint">' + tampil.filter(k => k.Kelas === kl && this.dicentang(k)).length + ' MK dipilih</span></td></tr>' +
+        tampil.filter(k => k.Kelas === kl).sort((a, b) => num(a.Semester) - num(b.Semester) || String(a.KodeMK).localeCompare(b.KodeMK)).map(k => {
+          const on = this.dicentang(k), kc = this.kunci(k), dv = this.dosenVal(k), kotor = k.ID in s.cek || k.ID in s.dsn, dis = kc || !on ? ' disabled' : '';
+          const st = this.final(k) ? '<span class="badge ok">' + ic('okc', 'ic-sm') + 'Final</span>' : kc ? '<span class="badge info">' + esc(kc) + '</span>' : on ? (dv.Dosen1 ? '<span class="badge info">Dibuka</span>' : '<span class="badge warn">Belum ada dosen</span>') : '<span class="faint">—</span>';
+          return '<tr class="' + (kotor ? 'kotor' : '') + (on ? '' : ' lp-off') + '" data-row="' + attr(k.ID) + '"><td class="center"><input type="checkbox" class="chk-in" style="width:18px;height:18px;accent-color:var(--primary)" data-ch="cek" data-id="' + attr(k.ID) + '" ' + (on ? 'checked' : '') + (kc ? ' disabled title="' + attr(kc) + '"' : '') + '></td>' +
+            '<td class="center' + (String(k.Semester) === String(sm) ? '' : ' faint') + '"><b>' + esc(k.Semester) + '</b></td><td class="mono">' + esc(k.KodeMK) + '</td><td style="min-width:200px"><b>' + esc(k.NamaMK) + '</b>' + (k.Tahfidz === 'YA' ? ' <span class="badge orange sq">Tahfidz</span>' : '') + (k.NamaArab ? '<div class="arab muted" style="font-size:12.5px">' + esc(k.NamaArab) + '</div>' : '') + '</td>' +
+            '<td class="center"><b>' + esc(k.SKS) + '</b></td>' +
+            '<td style="min-width:200px"><select class="input sm' + (on && !dv.Dosen1 && !kc ? ' kosong' : '') + '" data-ch="d" data-f="Dosen1" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen1, '— dosen pengampu —') + '</select></td>' +
+            '<td style="min-width:170px">' + (k.Tahfidz === 'YA' ? '<select class="input sm" data-ch="d" data-f="Dosen2" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen2, '— dosen 2 (opsional) —') + '</select>' : '<span class="faint">—</span>') + '</td>' +
+            '<td class="nowrap">' + st + '</td></tr>'; }).join('')).join('');
+      return '<div class="card lp-card" style="margin-bottom:16px"><div class="card-h"><span class="badge navy sq">Angkatan ' + esc(th) + '</span><h3>Semester ' + sm + '</h3>' + (arsip ? '<span class="badge sq">' + ic('archive', 'ic-sm') + 'diarsipkan</span>' : '') +
+        '<span class="badge">' + buka.length + ' MK · ' + sks + ' SKS</span>' + (buka.length ? '<span class="badge ' + (fin.length === buka.length ? 'ok' : '') + '">' + fin.length + '/' + buka.length + ' final</span>' : '') + (tanpaD.length ? '<span class="badge warn">' + tanpaD.length + ' tanpa dosen</span>' : '') + '<span class="sp"></span>' +
+        '<button class="btn btn-sm" data-a="semuaSmt" data-v="' + attr(th) + '" title="Centang semua MK semester ' + sm + ' angkatan ' + th + '">' + ic('check', 'ic-sm') + 'Centang semua Smt ' + sm + '</button>' +
+        '<button class="btn btn-sm btn-ghost" data-a="resetAng" data-v="' + attr(th) + '">Reset</button></div>' +
+        '<div class="tbl-wrap"><table class="tbl compact lp-tbl"><thead><tr><th class="center">Pilih</th><th class="center">Smt</th><th>Kode</th><th>Mata Kuliah</th><th class="center">SKS</th><th>Dosen Pengampu</th><th>Dosen 2</th><th>Status</th></tr></thead><tbody>' +
+        (baris || '<tr><td colspan="8">' + kosong(mk.length ? 'Tidak ada MK semester ' + sm + ' pada filter ini. Centang "Tampilkan MK semua semester" bila perlu.' : 'Angkatan ' + th + ' belum punya kurikulum ' + s.prodi + '. Impor lewat menu Kurikulum.', 'book') + '</td></tr>') + '</tbody></table></div></div>';
+    };
+    const kurProdiPer = kurPer.filter(k => k.Prodi === s.prodi), finProdi = kurProdiPer.filter(k => k.Permanen === 'YA').length;
+    const bar = '<div class="row" style="margin:0 2px 12px"><b style="color:var(--primary)">' + ic('layers', 'ic-sm') + ' ' + esc(Dom.prodiNama(s.prodi)) + '</b><span class="muted">· ' + angL.length + ' angkatan kuliah di ' + esc(Dom.perLabel(per)) + ' · ' + kurProdiPer.length + ' MK dibuka · ' + finProdi + ' final</span><span class="sp"></span>' +
+      (finProdi ? '<button class="btn btn-ghost" data-a="bukaFinal">' + ic('unlock') + 'Buka Final ' + esc(s.prodi) + '</button>' : '') +
+      '<button class="btn btn-ok" data-a="finalkan" ' + (kurPer.some(k => k.Permanen !== 'YA') || this.isDirty() ? '' : 'disabled') + '>' + ic('okc') + 'Finalkan…</button></div>';
+    this.el.innerHTML = head + info + ctl + kpis + bar + (angL.length ? angL.map(kartu).join('') : '<div class="card card-b">' + kosong('Tidak ada angkatan ' + esc(s.prodi) + ' yang berkuliah pada ' + esc(Dom.perLabel(per)) + ' (atau kurikulumnya belum diimpor).', 'cap') + '</div>');
+    App.savebar(this);
+  },
+  segarBaris(k) {
+    const tr = $('tr[data-row="' + CSS.escape(k.ID) + '"]', this.el); if (!tr) return;
+    const on = this.dicentang(k), kc = this.kunci(k), dv = this.dosenVal(k);
+    tr.classList.toggle('kotor', k.ID in this.st.cek || k.ID in this.st.dsn); tr.classList.toggle('lp-off', !on);
+    $$('select', tr).forEach(sel => { sel.disabled = !!kc || !on; sel.value = dv[sel.dataset.f] || ''; if (sel.dataset.f === 'Dosen1') sel.classList.toggle('kosong', on && !dv.Dosen1 && !kc); });
+    const b = $('[data-a="simpan"]', this.el); if (b) b.disabled = !this.isDirty();
+    App.savebar(this);
+  },
+  acts: {
+    simpan(b) { this.simpan(b); },
+    async refresh(b) { delete Lampau.data[this.st.per]; await App.aksiUmum.refresh.call(this, b); },
+    prodi(b) { this.st.prodi = b.dataset.v; this.render(); },
+    kePddikti() { App.nav('pddikti/susun', { periode: this.st.per }); },
+    semuaSmt(b) {
+      const th = b.dataset.v, sm = Dom.semMhs(th, this.st.per);
+      const l = DB.rows('Kurikulum').filter(k => k.Prodi === this.st.prodi && String(k.Angkatan) === th && String(k.Semester) === String(sm) && !this.kunci(k));
+      l.forEach(k => this.setCek(k, true)); this.render();
+      toast(l.length + ' MK semester ' + sm + ' angkatan ' + th + ' dicentang. Isi dosen lalu Simpan.', 'info');
+    },
+    resetAng(b) { DB.rows('Kurikulum').filter(k => k.Prodi === this.st.prodi && String(k.Angkatan) === b.dataset.v).forEach(k => { delete this.st.cek[k.ID]; delete this.st.dsn[k.ID]; }); this.render(); },
+    async finalkan(b) {
+      if (this.isDirty()) { if (!(await konfirmasi('Simpan perubahan terlebih dahulu, lalu lanjut memfinalkan?', { ok: 'Simpan & lanjut' }))) return; if (!(await this.simpan(b))) return; }
+      const per = this.st.per, kurPer = DB.rows('Kurikulum').filter(k => k.Dicentang === 'YA' && k.DibukaPada === per && k.Permanen !== 'YA'), real = this.real(per);
+      const hit = (l) => ({ n: l.length, kurang: l.filter(k => !(real.get(k.ID) || {}).Dosen1).length });
+      const hp = hit(kurPer.filter(k => k.Prodi === this.st.prodi)), ha = hit(kurPer);
+      if (!ha.n) return toast('Belum ada mata kuliah yang dicentang (atau semuanya sudah final).', 'warn');
+      const pilih = await new Promise(res => { let hasil = null;
+        Modal.buka({ title: 'Finalkan ' + Dom.perLabel(per), sub: 'Semester lampau', icon: 'okc',
+          body: '<div class="stack">' + [['prodi', 'Program studi ' + this.st.prodi + ' saja', hp], ['semua', 'Semua program studi', ha]].map((x, i) => '<label class="radio-card"><input type="radio" name="lf" value="' + x[0] + '" ' + (i === 0 && hp.n ? 'checked' : i === 1 && !hp.n ? 'checked' : '') + (x[2].n ? '' : ' disabled') + '> <span><b>' + esc(x[1]) + '</b><small class="faint" style="display:block">' + x[2].n + ' MK belum final' + (x[2].kurang ? ' · <span style="color:var(--err)">' + x[2].kurang + ' belum ada dosen</span>' : '') + '</small></span></label>').join('') +
+            '<div class="alert info" style="margin:0">' + ic('info') + '<div>MK final terkunci (tidak dapat diubah) dan langsung terbaca di Pelaporan PDDIKTI. Setiap MK wajib punya dosen pengampu. Membuka kembali dapat dilakukan lewat tombol <b>Buka Final</b>.</div></div></div>',
+          foot: '<button class="btn" data-close>Batal</button><button class="btn btn-ok" data-a="ok">' + ic('okc') + 'Finalkan</button>', onClose: () => res(hasil),
+          acts: { ok: (bb, e, m) => { hasil = ($('input[name="lf"]:checked', m.el) || {}).value || 'prodi'; m.close(); } } }); });
+      if (!pilih) return;
+      const r = await denganSibuk(b, 'Memfinalkan…', () => api('riwayat.final', { periode: per, prodi: pilih === 'prodi' ? [this.st.prodi] : [] }, { silent: true }));
+      if (r.success && r.data.lampau) { Lampau.set(r.data.lampau); this.render(); }
+      if (!r.success) { if (r.data && r.data.kurang) Modal.buka({ title: 'Belum dapat difinalkan', icon: 'alert', body: '<p>' + r.data.kurang.length + ' mata kuliah belum memiliki dosen pengampu:</p><ul style="margin:6px 0 0;padding-left:18px">' + r.data.kurang.slice(0, 30).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>', foot: '<button class="btn btn-primary" data-close>Tutup</button>' }); else toast(r.message, 'err'); return; }
+      toast(r.message);
+    },
+    async bukaFinal(b) {
+      if (!(await konfirmasi('Buka kembali MK final <b>' + esc(this.st.prodi) + '</b> pada ' + esc(Dom.perLabel(this.st.per)) + ' agar dapat diubah? Draf PDDIKTI yang sudah final tidak ikut terbuka.', { ok: 'Buka kembali', icon: 'unlock' }))) return;
+      const r = await denganSibuk(b, 'Membuka…', () => api('riwayat.final', { periode: this.st.per, prodi: [this.st.prodi], buka: true }));
+      if (r.success) { if (r.data.lampau) Lampau.set(r.data.lampau); this.render(); toast(r.message); }
+    }
+  },
+  ch: {
+    async per(t) {
+      if (this.isDirty() && !(await konfirmasi('Perubahan ' + esc(Dom.perLabel(this.st.per)) + ' belum disimpan. Buang dan pindah periode?', { danger: true, ok: 'Buang & pindah' }))) { t.value = this.st.per; return; }
+      Object.assign(this.st, { per: t.value, cek: {}, dsn: {} }); this.render();
+    },
+    semua(t) { this.st.semua = t.checked; this.render(); },
+    auto(t) { this.st.auto = t.checked; },
+    cek(t) { const k = DB.get('Kurikulum', 'ID', t.dataset.id); if (!k) return; this.setCek(k, t.checked); this.segarBaris(k); },
+    d(t) {
+      const k = DB.get('Kurikulum', 'ID', t.dataset.id); if (!k) return;
+      this.setDosen(k, t.dataset.f, t.value); this.segarBaris(k);
+      if (this.st.auto && t.dataset.f === 'Dosen1' && t.value) {
+        DB.rows('Kurikulum').filter(x => x.ID !== k.ID && x.Prodi === k.Prodi && String(x.Angkatan) === String(k.Angkatan) && String(x.KodeMK).toUpperCase() === String(k.KodeMK).toUpperCase() && this.dicentang(x) && !this.kunci(x) && !this.dosenVal(x).Dosen1)
+          .forEach(x => { this.setDosen(x, 'Dosen1', t.value); this.segarBaris(x); });
+      }
+    }
+  },
+  inp: { q: debounce(function (t) { this.st.q = t.value; this.render(); const i = $('[data-in="q"]', this.el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250) },
+  async simpan(btn) {
+    const s = this.st, per = s.per;
+    const centang = Object.keys(s.cek).map(id => ({ id, on: s.cek[id] }));
+    const pengampu = Object.keys(s.dsn).filter(id => { const k = DB.get('Kurikulum', 'ID', id); return k && this.dicentang(k); }).map(id => Object.assign({ id }, s.dsn[id]));
+    if (!centang.length && !pengampu.length) { s.dsn = {}; this.render(); return true; }
+    const kirim = (pk) => api('riwayat.simpan', { periode: per, centang, pengampu, sebagian: true, base: pk ? undefined : { Kurikulum: DB.ver.Kurikulum, Realisasi: DB.ver.Realisasi } }, { silent: true });
+    let r = await denganSibuk(btn, 'Menyimpan…', () => kirim(false));
+    if (r.code === 'CONFLICT') r = await tanganiKonflik(r, () => kirim(true));
+    if (!r.success) { if (r.code !== 'CONFLICT') toast(r.message, 'err'); return false; }
+    s.cek = {}; s.dsn = {}; if (r.data && r.data.lampau) Lampau.set(r.data.lampau);
+    const g = (r.data && r.data.galat) || [];
+    if (g.length) Modal.buka({ title: 'Sebagian dilewati', icon: 'alert', body: '<ul style="margin:0;padding-left:18px">' + g.slice(0, 30).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>', foot: '<button class="btn btn-primary" data-close>Tutup</button>' });
+    toast(r.message, g.length ? 'warn' : 'ok'); this.render(); return true;
   }
 });

@@ -16,6 +16,7 @@ const MENU = [
   { id: 'realisasi', label: 'Realisasi Kurikulum', icon: 'listcheck' },
   { id: 'jadwal', label: 'Generate Jadwal', icon: 'calplus', sub: [{ r: 'jadwal/reguler', label: 'Kelas Reguler' }, { r: 'jadwal/hybrid', label: 'Kelas Hybrid' }] },
   { id: 'ujian', label: 'Generate Ujian', icon: 'clipboard' },
+  { id: 'lampau', label: 'Semester Lampau', icon: 'history', admin: true },
   { grp: 'Cetak' },
   { id: 'cetak-jadwal', label: 'Cetak Jadwal Perkuliahan', icon: 'printer', sub: [{ r: 'cetak-jadwal/kelas', label: 'Per Kelas' }, { r: 'cetak-jadwal/dosen', label: 'Per Dosen' }, { r: 'cetak-jadwal/seluruh', label: 'Seluruh Jadwal' }] },
   { id: 'cetak-st', label: 'Cetak Surat Tugas', icon: 'filetext' },

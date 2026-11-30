@@ -80,7 +80,7 @@ const Dom = {
   units(perKey) {
     return this.memo('units_' + perKey, () => {
       const out = [];
-      DB.rows('Realisasi').forEach(r => {
+      (Lampau.rows(perKey) || DB.rows('Realisasi')).forEach(r => {
         if (r.TA + ' ' + r.Semester !== perKey) return;
         const k = DB.get('Kurikulum', 'ID', r.KurikulumID); if (!k) return;
         const pola = this.kelasPola(k.Kelas); if (!pola || pola === 'Tidak dijadwalkan') return;
@@ -183,6 +183,25 @@ const Dom = {
   },
   namaPendek(n) { return String(n || '').replace(/,.*$/, '').trim(); },
   adaArab(s) { return /[؀-ۿ]/.test(String(s || '')); }
+};
+/* (v1.6) Realisasi semester lampau — boot hanya memuat periode berjalan & disusun, periode lain dimuat saat dibutuhkan
+   (menu Semester Lampau & Pelaporan PDDIKTI periode lampau). Tidak disimpan di penyimpanan lokal. */
+const Lampau = {
+  data: {}, _muat: {},
+  aktif(per) { const p = App.periode; return per === p.berjalan.key || per === p.disusun.key; },
+  rows(per) { if (!per || this.aktif(per)) return null; const d = this.data[per]; return d ? d.rows : null; },
+  ada(per) { return this.aktif(per) || !!this.data[per]; },
+  set(x) {
+    if (!x || !x.periode || !x.Realisasi) return;
+    const t = x.Realisasi, rows = (t.r || []).map(r => { const o = {}; t.h.forEach((h, i) => { o[h] = r[i] === undefined ? '' : String(r[i]); }); return o; });
+    this.data[x.periode] = { rows, jadwal: !!x.jadwal, at: Date.now() }; Dom.reset();
+  },
+  ambil(per, paksa) {
+    if (!per || this.aktif(per)) return Promise.resolve(null);
+    if (this.data[per] && !paksa) return Promise.resolve(this.data[per]);
+    if (!this._muat[per]) this._muat[per] = api('riwayat.data', { periode: per }, { silent: true }).then(r => { delete this._muat[per]; if (r && r.success) this.set(r.data); return this.data[per] || null; }).catch(() => { delete this._muat[per]; return null; });
+    return this._muat[per];
+  }
 };
 const _onDataAsli = App.onData;
 App.onData = function (ch) { Dom.reset(); return _onDataAsli.call(App, ch); };

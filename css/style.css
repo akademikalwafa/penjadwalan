@@ -668,3 +668,32 @@ table.sg.sg-fix.uk-lebar { --cw: 150px; --cwmax: 340px; }
 .gmk-c { align-items: flex-start; }
 .kur-aksi { display: inline-flex; gap: 2px; white-space: nowrap; vertical-align: middle; }
 .sg.hl-gb .sgc.gab .why { color: #FECACA; }
+
+/* ===== v1.6 ===== */
+/* Generate Ujian: pemilih periode */
+.uj-per .seg button small { font-weight: 500; opacity: .75; }
+/* Semester Lampau */
+.lp-tbl tr.lp-kls td { background: var(--surface-2); font-weight: 700; padding-top: 7px; padding-bottom: 7px; }
+.lp-tbl tr.lp-off td:not(:first-child) { opacity: .6; }
+.lp-tbl select.input.sm { min-width: 180px; }
+.lp-tbl select.kosong { border-color: var(--warn-br); background-color: var(--warn-bg); }
+.lp-card .card-h { flex-wrap: wrap; gap: 8px; }
+/* Kalender Akademik: panel Tata Letak & seret batang */
+.kt-grid { display: grid; grid-template-columns: minmax(220px, .9fr) minmax(260px, 1fr) minmax(300px, 1.2fr); gap: 18px; align-items: start; }
+.kt-sec { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.kt-rg { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; }
+.kt-rg label { grid-column: 1 / -1; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.kt-rg input[type=range] { width: 100%; accent-color: var(--primary); }
+.kt-rg b { min-width: 44px; text-align: right; font-size: 12.5px; }
+.kt-pn, .kt-kg { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); min-width: 0; }
+.kt-pn.off { opacity: .55; }
+.kt-pn .kt-no { width: 20px; height: 20px; border-radius: 50%; background: var(--primary-50); color: var(--primary); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.kt-pn .chk { font-size: 12px; }
+.kt-kg b { min-width: 0; flex: 1 1 auto; font-size: 13px; }
+.kt-kg select.input.sm { width: auto; max-width: 170px; }
+.kal-tip { position: fixed; z-index: 200; background: #0F172A; color: #fff; font-size: 12.5px; font-weight: 600; padding: 6px 10px; border-radius: 8px; pointer-events: none; box-shadow: var(--shadow-lg); white-space: nowrap; }
+.kal-edit .kl2 .kal-seret { outline: 2px dashed var(--accent); outline-offset: 1px; opacity: .85; }
+.kal-edit .kl2 .k2bar, .kal-edit .kl2 .k2lt { touch-action: none; user-select: none; -webkit-user-select: none; }
+.kal-edit .kl2 .k2bar:hover { box-shadow: 0 0 0 2px var(--accent); }
+.kal-edit .kl2 .k2rk:hover, .kal-edit .kl2 .k2ti:hover { outline: 1.5px dashed var(--accent); outline-offset: 2px; border-radius: .6em; }
+@media (max-width: 1100px) { .kt-grid { grid-template-columns: 1fr; } }
