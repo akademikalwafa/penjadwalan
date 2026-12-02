@@ -420,3 +420,24 @@
 .kl2 .k2f .m { text-align: center; } .kl2 .k2f .m .ar { font-size: 1.5em; color: var(--nv); display: block; line-height: 1.2; }
 .kl2 .k2f .m b { letter-spacing: .12em; color: #334155; font-size: .95em; }
 .kl2 .k2f .k { text-align: right; color: #334155; }
+
+/* ===== (v1.7) Jadwal: tabel mengisi penuh halaman, Ma'had Aly format Arab ===== */
+.jd .grow.penuh { display: flex; flex-direction: column; min-height: auto; }   /* tidak boleh menyusut di bawah isi tabel → luapan terdeteksi & huruf dikecilkan */
+.jd .grow.penuh > table { flex: 1 1 auto; height: 100%; }
+.jd .grow.penuh > table.g td { font-size: 1em; }
+.jd .grow.penuh > table.g td .mk { font-size: 1.02em; }
+.jd.all .grow.penuh > table.g td { font-size: .82em; }
+.jd.all table.g td .mk, .jd.all table.g td .ds { overflow-wrap: break-word; }
+.jd.ma .a4-in { font-family: 'Amiri', 'Noto Naskh Arabic', 'Traditional Arabic', serif; }
+.jd.ma .ar-h { text-align: center; margin: .2em 0 .9em; }
+.jd.ma .ar-h h1 { font-size: 2em; font-weight: 700; color: #111; line-height: 1.3; }
+.jd.ma .ar-h h2 { font-size: 1.5em; font-weight: 700; color: #111; line-height: 1.4; }
+.jd.ma table.ar-t { width: 100%; table-layout: fixed; border-collapse: collapse; direction: rtl; border: 2px solid #111; }
+.jd.ma .ar-t th, .jd.ma .ar-t td { border: 1px solid #111; text-align: center; vertical-align: middle; padding: .3em .45em; font-size: 1.2em; line-height: 1.4; }
+.jd.ma .ar-t thead th { background: #E2EFDA; font-weight: 700; font-family: 'Amiri', serif; }
+.jd.ma .ar-t th.hr, .jd.ma .ar-t th.lb { background: #E2EFDA; font-weight: 700; }
+.jd.ma .ar-t tr.d1 > * { border-top: 2.6px solid #111; }
+.jd.ma .ar-t td.mk { font-weight: 700; }
+.jd.ma .ar-t td.ds { color: #1F2937; }
+.jd.ma .ar-t td.na { background: #F3F4F6; }
+.jd.ma .foot { margin-top: .6em; }

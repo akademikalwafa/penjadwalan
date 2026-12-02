@@ -43,6 +43,12 @@ const Dom = {
   angkatanSemua() { return DB.rows('Angkatan').slice().sort(by(a => -num(a.Tahun))); },
   angkatanAktif() { return this.angkatanSemua().filter(a => a.Status !== 'Diarsipkan').map(a => a.Tahun); },
   angkatanArsip() { return new Set(this.angkatanSemua().filter(a => a.Status === 'Diarsipkan').map(a => a.Tahun)); },
+  /** (v1.7) Struktur prodi & kelas yang dibuka per angkatan (Pengaturan KELAS_ANGKATAN). null = semua dibuka. */
+  strukturAng(th) { return this.memo('strk_' + th, () => { const l = (this.setJson('KELAS_ANGKATAN', {}) || {})[String(th)]; return Array.isArray(l) && l.length ? new Set(l) : null; }); },
+  kelasDibuka(th, prodi, kelas) { const s = this.strukturAng(th); return !s || s.has(prodi + '|' + kelas); },
+  kelasProdiAng(prodi, th, termasukKhusus) { return this.kelasProdi(prodi, termasukKhusus).filter(k => this.kelasDibuka(th, prodi, k.Nama)); },
+  prodiAng(th) { const s = this.strukturAng(th); return s ? this.prodi().filter(p => [...s].some(x => x.split('|')[0] === p.Kode)) : this.prodi(); },
+  mkDibuka(k) { return this.kelasDibuka(k.Angkatan, k.Prodi, k.Kelas); },
 
   /* ---------- pola jam & slot ---------- */
   hariReg() { return this.set('REGULER_HARI', 'Senin,Selasa,Rabu,Kamis,Jumat').split(',').map(x => x.trim()).filter(Boolean); },

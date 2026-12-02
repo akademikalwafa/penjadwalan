@@ -47,6 +47,37 @@ const GabungMK = {
 };
 
 /* =====================================================================
+   (v1.7) REKOMENDASI DOSEN — dosen yang pernah mengampu MK yang sama
+   (riwayat semua semester dari server + penetapan semester ini di layar)
+   ===================================================================== */
+const Rekom = {
+  data: null, at: 0, _p: null,
+  urut(k) { const q = String(k || '').split(' '); return (parseInt(q[0], 10) || 0) * 2 + (q[1] === 'Genap' ? 1 : 0); },
+  ambil(paksa) {
+    if (this.data && !paksa && Date.now() - this.at < 600000) return Promise.resolve(this.data);
+    if (this._p) return this._p;
+    this._p = api('realisasi.rekomendasi', {}, { silent: true }).then(r => {
+      this._p = null;
+      if (r && r.success) { this.data = (r.data.r || []).map(x => ({ prodi: x[0], kode: x[1], nama: x[2], dosen: x[3], n: num(x[4], 1), per: x[5], kelas: x[6] ? x[6].split(',') : [], d2: num(x[7], 0) })); this.at = Date.now(); }
+      return this.data;
+    }).catch(() => { this._p = null; return null; });
+    return this._p;
+  },
+  /** t: {id?, prodi, kode, nama}; units+val: penetapan semester ini (termasuk yang belum disimpan). Hasil urut skor. */
+  untuk(t, units, val) {
+    const kode = String(t.kode || '').toUpperCase(), nm = norm(t.nama), m = new Map();
+    const bobot = (prodi, k, n) => prodi === t.prodi && k === kode ? 3 : k && k === kode ? 2 : n && n === nm ? 1 : 0;
+    const tambah = (id, w, isi) => { if (!id || !DB.get('Dosen', 'ID', id)) return; const x = m.get(id) || { id, skor: 0, n: 0, per: '', kelas: new Set(), ini: new Set(), d2: 0, prodiSama: false }; x.skor += w; isi(x); m.set(id, x); };
+    (this.data || []).forEach(r => { const w = bobot(r.prodi, r.kode, r.nama); if (!w) return;
+      tambah(r.dosen, w * r.n, x => { x.n += r.n; if (this.urut(r.per) > this.urut(x.per)) x.per = r.per; r.kelas.forEach(k => x.kelas.add(k)); x.d2 += r.d2; if (r.prodi === t.prodi) x.prodiSama = true; }); });
+    (units || []).forEach(u => { if (u.id === t.id) return; const w = bobot(u.prodi, String(u.kur.KodeMK || '').toUpperCase(), norm(u.kur.NamaMK)); if (!w) return; const v = val ? val(u) : { Dosen1: u.r.Dosen1, Dosen2: u.r.Dosen2 };
+      [v.Dosen1, v.Dosen2].forEach((id, i) => tambah(id, w * 1.5, x => { x.ini.add(u.prodi + ' ' + u.kelas); if (i === 1) x.d2++; if (u.prodi === t.prodi) x.prodiSama = true; })); });
+    return [...m.values()].sort((a, b) => b.skor - a.skor || this.urut(b.per) - this.urut(a.per));
+  },
+  label(x) { return [x.n ? x.n + '× diampu' : '', x.per ? 'terakhir ' + Dom.perLabel(x.per) : '', x.ini.size ? 'semester ini: ' + [...x.ini].join(', ') : ''].filter(Boolean).join(' · '); }
+};
+
+/* =====================================================================
    REALISASI KURIKULUM
    ===================================================================== */
 defPage('realisasi', {
@@ -86,15 +117,20 @@ defPage('realisasi', {
     list.sort((a, b) => Dom.rombelUrut(a, b) || num(a.kur.Semester) - num(b.kur.Semester) || String(a.kur.KodeMK).localeCompare(b.kur.KodeMK));
     const tot = list.length; s.hal = Math.min(s.hal, Math.max(1, Math.ceil(tot / s.per)));
     const nKotor = Object.keys(s.ubah).length, ang = [...new Set(units.map(u => u.angkatan))].sort().reverse();
-    const optDosen = (pola, cur, kecuali) => { const daftar = Dom.dosenPola(pola), ada = daftar.some(x => x.ID === cur);
-      return '<option value="">-- Pilih Dosen Pengampu --</option>' + (cur && !ada ? '<option value="' + attr(cur) + '" selected>⚠ ' + esc(Dom.dosenNama(cur) || cur) + ' (tidak tersedia di pola ' + pola + ')</option>' : '') +
-        daftar.filter(x => x.ID !== kecuali).map(x => '<option value="' + attr(x.ID) + '"' + (x.ID === cur ? ' selected' : '') + '>' + esc(x.Nama) + '</option>').join(''); };
+    if (!Rekom.data && !Rekom._p) Rekom.ambil().then(() => { if (App.cur === this) this.render(); });
+    const optDosen = (pola, cur, kecuali, rek) => { const daftar = Dom.dosenPola(pola), ada = daftar.some(x => x.ID === cur), rk = (rek || []).filter(x => x.id !== kecuali).slice(0, 5), diRek = rk.some(x => x.id === cur);
+      return '<option value="">-- Pilih Dosen Pengampu --</option>' + (cur && !ada && !diRek ? '<option value="' + attr(cur) + '" selected>⚠ ' + esc(Dom.dosenNama(cur) || cur) + ' (tidak tersedia di pola ' + pola + ')</option>' : '') +
+        (rk.length ? '<optgroup label="★ Rekomendasi — pernah mengampu MK ini">' + rk.map(x => { const d = DB.get('Dosen', 'ID', x.id), ok = d && Dom.sedia(d, pola).size; return '<option value="' + attr(x.id) + '"' + (x.id === cur ? ' selected' : '') + '>★ ' + esc(Dom.dosenNama(x.id)) + ' — ' + esc(Rekom.label(x)) + (ok ? '' : ' (belum tersedia pola ' + pola + ')') + '</option>'; }).join('') + '</optgroup><optgroup label="Semua dosen pola ' + attr(pola) + '">' : '') +
+        daftar.filter(x => x.ID !== kecuali && !(diRek && x.ID === cur)).map(x => '<option value="' + attr(x.ID) + '"' + (x.ID === cur ? ' selected' : '') + '>' + esc(x.Nama) + '</option>').join('') + (rk.length ? '</optgroup>' : ''); };
+    const chipRek = (u, v, rek) => { const rk = rek.slice(0, 3); if (!rk.length) return Rekom.data ? '' : '<div class="t-sub faint rek-l">' + ic('history', 'ic-sm') + ' Memuat riwayat pengampu…</div>';
+      return '<div class="rek-l"><span class="t-sub">' + ic('history', 'ic-sm') + ' Pernah mengampu:</span>' + rk.map(x => { const on = x.id === v.Dosen1 || x.id === v.Dosen2;
+        return '<button class="rek-chip' + (on ? ' on' : '') + '" data-a="pakaiRek" data-id="' + attr(u.id) + '" data-d="' + attr(x.id) + '" title="' + attr(Dom.dosenNama(x.id) + ' — ' + Rekom.label(x)) + '">' + (on ? ic('check', 'ic-sm') : '★') + ' ' + esc(Dom.namaPendek(Dom.dosenNama(x.id))) + (x.n ? ' <small>' + x.n + '×</small>' : x.ini.size ? ' <small>smt ini</small>' : '') + '</button>'; }).join('') + '</div>'; };
     const hint = (id, pola) => { const dd = DB.get('Dosen', 'ID', id); if (!dd) return ''; const n = Dom.sedia(dd, pola).size; return n ? '<div class="t-sub" style="color:var(--ok)">' + ic('okc', 'ic-sm') + ' Tersedia ' + n + ' sesi di pola ' + pola + '</div>' : '<div class="t-sub" style="color:var(--err)">' + ic('alert', 'ic-sm') + ' Belum mengisi ketersediaan ' + pola + '</div>'; };
     const rows = list.slice((s.hal - 1) * s.per, s.hal * s.per).map((u, i) => {
-      const v = val(u), kotor = !!s.ubah[u.id], kand = v.Gabung || u.sks >= 2 ? this.kandidatGabung(u) : [];
+      const v = val(u), kotor = !!s.ubah[u.id], kand = v.Gabung || u.sks >= 2 ? this.kandidatGabung(u) : [], rek = Rekom.untuk({ id: u.id, prodi: u.prodi, kode: u.kur.KodeMK, nama: u.kur.NamaMK }, units, val);
       const grupAng = v.Gabung ? units.filter(x => (x.id === u.id ? v.Gabung : this.nilai(x).Gabung) === v.Gabung && x.id !== u.id) : [];
-      const dosenCell = u.tahfidz ? '<div class="stack" style="gap:6px"><div class="row gap-s" style="flex-wrap:nowrap"><small class="faint" style="width:48px">Dosen 1</small><select class="input sm" data-ch="d1" data-id="' + u.id + '">' + optDosen(u.pola, v.Dosen1, v.Dosen2) + '</select></div><div class="row gap-s" style="flex-wrap:nowrap"><small class="faint" style="width:48px">Dosen 2</small><select class="input sm" data-ch="d2" data-id="' + u.id + '">' + optDosen(u.pola, v.Dosen2, v.Dosen1) + '</select></div>' + (v.Dosen1 && v.Dosen2 ? '<div class="t-sub" style="color:var(--ok)">' + ic('users', 'ic-sm') + ' 2 pengampu halaqah siap</div>' : '') + '</div>'
-        : '<select class="input sm ' + (v.Dosen1 ? '' : 'err') + '" data-ch="d1" data-id="' + u.id + '">' + optDosen(u.pola, v.Dosen1) + '</select>' + (v.Dosen1 ? hint(v.Dosen1, u.pola) : '<div class="t-sub" style="color:var(--warn)">' + ic('alertc', 'ic-sm') + ' Wajib diisi sebelum Generate Jadwal</div>');
+      const dosenCell = u.tahfidz ? '<div class="stack" style="gap:6px"><div class="row gap-s" style="flex-wrap:nowrap"><small class="faint" style="width:48px">Dosen 1</small><select class="input sm" data-ch="d1" data-id="' + u.id + '">' + optDosen(u.pola, v.Dosen1, v.Dosen2, rek) + '</select></div><div class="row gap-s" style="flex-wrap:nowrap"><small class="faint" style="width:48px">Dosen 2</small><select class="input sm" data-ch="d2" data-id="' + u.id + '">' + optDosen(u.pola, v.Dosen2, v.Dosen1, rek) + '</select></div>' + (v.Dosen1 && v.Dosen2 ? '<div class="t-sub" style="color:var(--ok)">' + ic('users', 'ic-sm') + ' 2 pengampu halaqah siap</div>' : '') + chipRek(u, v, rek) + '</div>'
+        : '<select class="input sm ' + (v.Dosen1 ? '' : 'err') + '" data-ch="d1" data-id="' + u.id + '">' + optDosen(u.pola, v.Dosen1, '', rek) + '</select>' + (v.Dosen1 ? hint(v.Dosen1, u.pola) : '<div class="t-sub" style="color:var(--warn)">' + ic('alertc', 'ic-sm') + ' Wajib diisi sebelum Generate Jadwal</div>') + chipRek(u, v, rek);
       const atur = (u.sks > 2 ? '<div class="row gap-s" style="flex-wrap:nowrap"><small class="faint">SKS:</small><select class="input sm" data-ch="aturan" data-id="' + u.id + '"><option value="BERTURUT"' + (v.AturanSKS !== 'BEDA' ? ' selected' : '') + '>Berturut-turut (1 hari / ' + u.sks + ' SKS)</option><option value="BEDA"' + (v.AturanSKS === 'BEDA' ? ' selected' : '') + '>Beda hari (' + (u.sks - u.sks % 2 || 2) + ' SKS + ' + (u.sks % 2 || 2) + ' SKS)</option></select></div>' : '<div class="t-sub">' + u.sks + ' SKS (' + u.bagian + '× pertemuan)</div>') +
         (u.sks >= 2 ? '<div style="margin-top:6px"><label class="chk" style="font-size:12.5px"><input type="checkbox" data-ch="gab" data-id="' + u.id + '" ' + (v.Gabung ? 'checked' : '') + (kand.length || v.Gabung ? '' : ' disabled title="Tidak ada kelas lain dengan MK yang sama di pola ini"') + '> Gabung kelas</label>' +
           (v.Gabung ? '<div class="t-sub">' + ic('merge', 'ic-sm') + ' dengan ' + esc(grupAng.map(x => GabungMK.label(x, u)).join(', ') || '—') + '</div>' : '') + '</div>' : '') +
@@ -109,7 +145,7 @@ defPage('realisasi', {
     }).join('');
     this.el.innerHTML = kepala({ crumb: ['Proses', 'Realisasi Kurikulum', 'T.A. ' + d.ta + ' (' + d.smt + ')'], judul: 'Realisasi Kurikulum', badge: ' <span class="badge orange dot">Semester ' + esc(d.smt + ' ' + d.ta) + (App.periode.persiapan ? ' (Persiapan)' : '') + '</span>',
         desc: 'Penetapan dosen pengampu, pengaturan distribusi SKS (berturut-turut atau beda hari), serta opsi gabung kelas sebelum pembuatan jadwal otomatis dijalankan.',
-        aksi: '<button class="btn" data-a="salin">' + ic('copy') + 'Salin Pengampu Semester Lalu</button>' + btnRefresh(false) + '<button class="btn btn-primary" data-a="simpan" ' + (nKotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan Realisasi Kurikulum' + (nKotor ? ' <span class="cnt">' + nKotor + '</span>' : '') + '</button>' }) +
+        aksi: '<button class="btn" data-a="salin" title="Isi MK yang dosennya masih kosong — penetapan yang sudah ada tidak diubah">' + ic('copy') + 'Salin Pengampu Semester Lalu</button>' + btnRefresh(false) + '<button class="btn btn-primary" data-a="simpan" ' + (nKotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan Realisasi Kurikulum' + (nKotor ? ' <span class="cnt">' + nKotor + '</span>' : '') + '</button>' }) +
       '<div class="alert info">' + ic('swap') + '<div style="flex:1">Pergantian dosen pada <b>Realisasi Kurikulum</b> otomatis tersinkronisasi dua arah dengan modul <i>Generate Jadwal</i>, dan pilihan dosen hanya menampilkan dosen yang ketersediaannya cocok dengan pola jam kelas.</div><span class="badge ok">Live Validated</span></div>' +
       '<div class="kpis">' + kpi({ lb: 'Total Mata Kuliah', vl: units.length, ic: 'book', ft: 'kurikulum dibuka ' + esc(Dom.perLabel(d.key)) }) +
       kpi({ lb: 'Sudah Isi Dosen', vl: isi + '<small>' + pct(isi, units.length) + '%</small>', ic: 'usercheck', cls: 'ok', bar: pct(isi, units.length), barCls: 'ok', act: 'fs', v: 'sudah' }) +
@@ -142,12 +178,40 @@ defPage('realisasi', {
       this.render(); toast(pilih.length ? 'Gabung MK disiapkan. Tekan Simpan Realisasi Kurikulum.' : 'Gabung dilepas. Tekan Simpan Realisasi Kurikulum.', 'info');
     },
     async salin(b) {
-      const r = await denganSibuk(b, 'Mencari…', () => api('realisasi.salinLalu', {}));
-      if (!r.success) return;
-      if (!r.data.usul.length) return toast(r.message, 'info');
-      r.data.usul.forEach(x => this.ubah(x.ID, { Dosen1: x.Dosen1, Dosen2: x.Dosen2 || undefined }));
-      this.render(); toast(r.message + ' Periksa lalu tekan Simpan.', 'info');
-    }
+      /* (v1.7) pilih sumber; hanya MK yang dosennya masih kosong (tersimpan maupun di layar) yang diisi */
+      const units = Dom.units(App.periode.disusun.key), kosongL = units.filter(u => !this.nilai(u).Dosen1), isiL = units.length - kosongL.length;
+      if (!kosongL.length) return toast('Semua mata kuliah sudah berisi dosen — tidak ada yang perlu disalin. Penetapan yang sudah ada tidak diubah.', 'info');
+      const pilih = await new Promise(res => { let hasil = null;
+        Modal.buka({ title: 'Isi dosen pengampu otomatis', sub: kosongL.length + ' MK masih kosong · ' + isiL + ' MK sudah berisi dosen', icon: 'copy',
+          body: '<div class="stack">' + [['lalu', 'Salin pengampu semester lalu', 'MK & kelas yang sama pada semester sebelumnya (cara lama)'], ['rekom', 'Rekomendasi riwayat pengampu', 'dosen yang paling sering/terakhir mengampu MK berkode/nama sama di semua semester & kelas, termasuk penetapan semester ini']].map((x, i) => '<label class="radio-card"><input type="radio" name="sl" value="' + x[0] + '" ' + (i === 0 ? 'checked' : '') + '> <span><b>' + x[1] + '</b><small class="faint" style="display:block">' + x[2] + '</small></span></label>').join('') +
+            '<div class="alert info" style="margin:0">' + ic('shield') + '<div><b>Aman:</b> hanya ' + kosongL.length + ' MK yang dosennya masih kosong yang diisi. ' + isiL + ' MK yang sudah berisi dosen — tersimpan maupun belum disimpan — <b>tidak diubah</b>. Hasil masih dapat diperiksa sebelum menekan Simpan.</div></div></div>',
+          foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('copy') + 'Isi yang kosong</button>', onClose: () => res(hasil),
+          acts: { ok: (bb, e, m) => { hasil = ($('input[name="sl"]:checked', m.el) || {}).value || 'lalu'; m.close(); } } }); });
+      if (!pilih) return;
+      let n = 0;
+      if (pilih === 'lalu') {
+        const r = await denganSibuk(b, 'Mencari…', () => api('realisasi.salinLalu', {}));
+        if (!r.success) return;
+        r.data.usul.forEach(x => { const u = units.find(y => y.id === x.ID); if (!u || this.nilai(u).Dosen1) return; this.ubah(x.ID, { Dosen1: x.Dosen1, Dosen2: x.Dosen2 || undefined }); n++; });
+        this.render(); return toast(n ? n + ' MK diisi dari pengampu semester lalu. Periksa lalu tekan Simpan.' : 'Tidak ada data pengampu semester lalu yang cocok untuk MK yang masih kosong.', n ? 'info' : 'warn');
+      }
+      await denganSibuk(b, 'Menyusun…', () => Rekom.ambil());
+      kosongL.forEach(u => {
+        const rek = Rekom.untuk({ id: u.id, prodi: u.prodi, kode: u.kur.KodeMK, nama: u.kur.NamaMK }, units, x => this.nilai(x)); if (!rek.length) return;
+        const sedia = rek.filter(x => { const d = DB.get('Dosen', 'ID', x.id); return d && Dom.sedia(d, u.pola).size; }), d1 = (sedia[0] || rek[0]).id;
+        const p = { Dosen1: d1 }; if (u.tahfidz) { const d2 = rek.find(x => x.id !== d1); if (d2) p.Dosen2 = d2.id; }
+        this.ubah(u.id, p); n++;
+      });
+      this.render(); toast(n ? n + ' MK diisi dari rekomendasi riwayat pengampu. Periksa lalu tekan Simpan.' : 'Belum ada riwayat pengampu yang cocok untuk MK yang masih kosong.', n ? 'info' : 'warn');
+    },
+    pakaiRek(b) {
+      const u = Dom.unitMap(App.periode.disusun.key).get(b.dataset.id); if (!u) return;
+      const v = this.nilai(u), d = b.dataset.d;
+      if (!u.tahfidz || !v.Dosen1 || v.Dosen1 === d) return this.setDosen(u.id, 'Dosen1', d);
+      if (v.Dosen2 === d) return;
+      this.setDosen(u.id, v.Dosen2 ? 'Dosen1' : 'Dosen2', d);
+    },
+    async refresh(b) { Rekom.data = null; await App.aksiUmum.refresh.call(this, b); }
   },
   ch: {
     prodi(t) { this.st.prodi = t.value; this.st.hal = 1; this.render(); }, angkatan(t) { this.st.angkatan = t.value; this.st.hal = 1; this.render(); },
@@ -685,7 +749,7 @@ defPage('lampau', {
   /** Angkatan yang kuliah pada periode itu (semester 1–14) dan punya kurikulum di prodi terpilih. */
   angkatanPer(per, prodi) {
     const kur = DB.rows('Kurikulum');
-    return [...new Set(kur.filter(k => k.Prodi === prodi).map(k => String(k.Angkatan)))].filter(th => { const sm = Dom.semMhs(th, per); return sm >= 1 && sm <= 14; }).sort((a, b) => num(b) - num(a));
+    return [...new Set(kur.filter(k => k.Prodi === prodi && (Dom.mkDibuka(k) || (k.Dicentang === 'YA' && k.DibukaPada === per))).map(k => String(k.Angkatan)))].filter(th => { const sm = Dom.semMhs(th, per); return sm >= 1 && sm <= 14; }).sort((a, b) => num(b) - num(a));
   },
   render() {
     const s = this.st, per = this.per(), d0 = App.periode;
@@ -707,10 +771,14 @@ defPage('lampau', {
       kpi({ lb: 'Periode', vl: esc(Dom.perObj(per).smt) + '<small>' + esc(Dom.perObj(per).ta) + '</small>', ic: 'history', ft: 'sebelum ' + Dom.perLabel(d0.berjalan.key) }) + '</div>';
     const info = '<div class="alert info">' + ic('history') + '<div style="flex:1"><b>Cara pakai:</b> pilih periode lampau → centang mata kuliah yang dipelajari tiap angkatan (semester dihitung otomatis) → isi dosen pengampu → <b>Simpan</b> → <b>Finalkan</b>. Data final terbaca di <a href="#/pddikti">Pelaporan PDDIKTI</a> (pilih <i>Lampau · ' + esc(Dom.perLabel(per)) + '</i>). Menu ini tidak membuat jadwal hari/jam dan tidak mengubah ' + esc(Dom.perLabel(d0.berjalan.key)) + (d0.persiapan ? ' maupun ' + esc(Dom.perLabel(d0.disusun.key)) : '') + '.</div></div>';
     if (adaJ) { this.el.innerHTML = head + ctl + '<div class="card card-b">' + kosong('<b>' + esc(Dom.perLabel(per)) + '</b> sudah disusun lewat Generate Jadwal — kurikulum &amp; pengampunya mengikuti jadwal tersimpan.<br>Laporannya dapat langsung dibuka di Pelaporan PDDIKTI.<br><br><button class="btn btn-primary" data-a="kePddikti">' + ic('report') + 'Buka Pelaporan PDDIKTI</button>', 'cal') + '</div>'; App.savebar(this); return; }
-    const opsD = (v, ph) => '<option value="">' + ph + '</option>' + Dom.dosen().map(x => '<option value="' + attr(x.ID) + '"' + (x.ID === v ? ' selected' : '') + '>' + esc(x.Nama) + (String(x.NIDN || '').replace(/\D/g, '').length >= 8 ? '' : ' (tanpa NIDN)') + '</option>').join('');
+    if (!Rekom.data && !Rekom._p) Rekom.ambil().then(() => { if (App.cur === this) this.render(); });
+    const nidnT = (x) => String(x.NIDN || '').replace(/\D/g, '').length >= 8 ? '' : ' (tanpa NIDN)';
+    const opsD = (v, ph, k) => { const rk = k ? Rekom.untuk({ prodi: k.Prodi, kode: k.KodeMK, nama: k.NamaMK }).slice(0, 5) : [], diRek = rk.some(x => x.id === v);
+      return '<option value="">' + ph + '</option>' + (rk.length ? '<optgroup label="★ Rekomendasi — pernah mengampu MK ini">' + rk.map(x => { const d = DB.get('Dosen', 'ID', x.id) || {}; return '<option value="' + attr(x.id) + '"' + (x.id === v ? ' selected' : '') + '>★ ' + esc(d.Nama || x.id) + nidnT(d) + ' — ' + esc(Rekom.label(x)) + '</option>'; }).join('') + '</optgroup><optgroup label="Semua dosen">' : '') +
+        Dom.dosen().filter(x => !(diRek && x.ID === v)).map(x => '<option value="' + attr(x.ID) + '"' + (x.ID === v ? ' selected' : '') + '>' + esc(x.Nama) + nidnT(x) + '</option>').join('') + (rk.length ? '</optgroup>' : ''); };
     const angL = this.angkatanPer(per, s.prodi), kurP = DB.rows('Kurikulum').filter(k => k.Prodi === s.prodi), kelasUrut = (a, b) => num(Dom.kelasObj(a).Urutan, 99) - num(Dom.kelasObj(b).Urutan, 99) || String(a).localeCompare(b);
     const kartu = (th) => {
-      const sm = Dom.semMhs(th, per), mk = kurP.filter(k => String(k.Angkatan) === th), arsip = Dom.angkatanArsip().has(th);
+      const sm = Dom.semMhs(th, per), mk = kurP.filter(k => String(k.Angkatan) === th && (Dom.mkDibuka(k) || this.dicentang(k) || k.DibukaPada === per)), arsip = Dom.angkatanArsip().has(th);
       const tampil = mk.filter(k => (s.semua || String(k.Semester) === String(sm) || this.dicentang(k) || k.DibukaPada === per) && cocok(k.KodeMK + ' ' + k.NamaMK + ' ' + (k.NamaArab || ''), s.q));
       const buka = mk.filter(k => this.dicentang(k)), fin = mk.filter(k => this.final(k)), tanpaD = buka.filter(k => !this.dosenVal(k).Dosen1), sks = [...new Map(buka.map(k => [k.KodeMK, num(k.SKS, 0)])).values()].reduce((a, b) => a + b, 0);
       const kelas = [...new Set(tampil.map(k => k.Kelas))].sort(kelasUrut);
@@ -721,8 +789,8 @@ defPage('lampau', {
           return '<tr class="' + (kotor ? 'kotor' : '') + (on ? '' : ' lp-off') + '" data-row="' + attr(k.ID) + '"><td class="center"><input type="checkbox" class="chk-in" style="width:18px;height:18px;accent-color:var(--primary)" data-ch="cek" data-id="' + attr(k.ID) + '" ' + (on ? 'checked' : '') + (kc ? ' disabled title="' + attr(kc) + '"' : '') + '></td>' +
             '<td class="center' + (String(k.Semester) === String(sm) ? '' : ' faint') + '"><b>' + esc(k.Semester) + '</b></td><td class="mono">' + esc(k.KodeMK) + '</td><td style="min-width:200px"><b>' + esc(k.NamaMK) + '</b>' + (k.Tahfidz === 'YA' ? ' <span class="badge orange sq">Tahfidz</span>' : '') + (k.NamaArab ? '<div class="arab muted" style="font-size:12.5px">' + esc(k.NamaArab) + '</div>' : '') + '</td>' +
             '<td class="center"><b>' + esc(k.SKS) + '</b></td>' +
-            '<td style="min-width:200px"><select class="input sm' + (on && !dv.Dosen1 && !kc ? ' kosong' : '') + '" data-ch="d" data-f="Dosen1" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen1, '— dosen pengampu —') + '</select></td>' +
-            '<td style="min-width:170px">' + (k.Tahfidz === 'YA' ? '<select class="input sm" data-ch="d" data-f="Dosen2" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen2, '— dosen 2 (opsional) —') + '</select>' : '<span class="faint">—</span>') + '</td>' +
+            '<td style="min-width:200px"><select class="input sm' + (on && !dv.Dosen1 && !kc ? ' kosong' : '') + '" data-ch="d" data-f="Dosen1" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen1, '— dosen pengampu —', k) + '</select></td>' +
+            '<td style="min-width:170px">' + (k.Tahfidz === 'YA' ? '<select class="input sm" data-ch="d" data-f="Dosen2" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen2, '— dosen 2 (opsional) —', k) + '</select>' : '<span class="faint">—</span>') + '</td>' +
             '<td class="nowrap">' + st + '</td></tr>'; }).join('')).join('');
       return '<div class="card lp-card" style="margin-bottom:16px"><div class="card-h"><span class="badge navy sq">Angkatan ' + esc(th) + '</span><h3>Semester ' + sm + '</h3>' + (arsip ? '<span class="badge sq">' + ic('archive', 'ic-sm') + 'diarsipkan</span>' : '') +
         '<span class="badge">' + buka.length + ' MK · ' + sks + ' SKS</span>' + (buka.length ? '<span class="badge ' + (fin.length === buka.length ? 'ok' : '') + '">' + fin.length + '/' + buka.length + ' final</span>' : '') + (tanpaD.length ? '<span class="badge warn">' + tanpaD.length + ' tanpa dosen</span>' : '') + '<span class="sp"></span>' +
@@ -753,7 +821,7 @@ defPage('lampau', {
     kePddikti() { App.nav('pddikti/susun', { periode: this.st.per }); },
     semuaSmt(b) {
       const th = b.dataset.v, sm = Dom.semMhs(th, this.st.per);
-      const l = DB.rows('Kurikulum').filter(k => k.Prodi === this.st.prodi && String(k.Angkatan) === th && String(k.Semester) === String(sm) && !this.kunci(k));
+      const l = DB.rows('Kurikulum').filter(k => k.Prodi === this.st.prodi && String(k.Angkatan) === th && String(k.Semester) === String(sm) && !this.kunci(k) && Dom.mkDibuka(k));
       l.forEach(k => this.setCek(k, true)); this.render();
       toast(l.length + ' MK semester ' + sm + ' angkatan ' + th + ' dicentang. Isi dosen lalu Simpan.', 'info');
     },

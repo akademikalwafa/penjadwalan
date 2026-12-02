@@ -4,7 +4,7 @@
    sesi, komponen UI (toast, modal, menu konteks, pager), router.
    ===================================================================== */
 'use strict';
-const VERSI = '1.6.0';
+const VERSI = '1.7.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -241,7 +241,7 @@ const DB = {
 /* ---------------- API (fetch → GAS, POST text/plain) ---------------- */
 const Net = {
   inflight: {}, epoch: 0, online: true,
-  BACA: /^(boot|refresh|data\.periode|dokumen\.daftar|de\.daftar|de\.status|wa\.blastStatus|wa\.riwayat|crm\.daftar|sistem\.status|log\.daftar|wa\.siapkan|realisasi\.salinLalu|jadwal\.generate|ujian\.generate|rekap\.tes|wa\.device|wa\.grup|berkas\.unduh|ping|mahasiswa\.refresh|migrasi\.pindai|kop\.dariDoc|pddikti\.excel)$/,
+  BACA: /^(boot|refresh|data\.periode|dokumen\.daftar|de\.daftar|de\.status|wa\.blastStatus|wa\.riwayat|crm\.daftar|sistem\.status|log\.daftar|wa\.siapkan|realisasi\.salinLalu|realisasi\.rekomendasi|jadwal\.generate|ujian\.generate|rekap\.tes|wa\.device|wa\.grup|berkas\.unduh|ping|mahasiswa\.refresh|migrasi\.pindai|kop\.dariDoc|pddikti\.excel)$/,
   url() { return (window.APP_CONFIG && window.APP_CONFIG.GAS_URL) || ''; },
   siap() { const u = this.url(); return /^https:\/\//.test(u) && !/GANTI|XXXX/.test(u); }
 };

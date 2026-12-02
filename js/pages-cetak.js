@@ -17,13 +17,13 @@ function jkSeg(nilai, act) { return '<div class="seg">' + [['', 'Semua'], ['L', 
    ===================================================================== */
 defPage('cetak-jadwal', {
   deps: ['Jadwal', 'Realisasi', 'Kurikulum', 'Dosen', 'JamSesi', 'Mahasiswa', 'Pengaturan', 'Aset'], refreshTabel: ['Jadwal', 'Realisasi', 'Dosen'], pakaiPer: true,
-  st: { tab: 'kelas', prodi: '', smt: '', pola: '', pilih: {}, q: '', pilihD: {} },
+  st: { tab: 'kelas', prodi: '', smt: '', pola: '', pilih: {}, q: '', pilihD: {}, judulAr: {} },
   onParams(p) { this.st.tab = ['kelas', 'dosen', 'seluruh'].includes(p[0]) ? p[0] : 'kelas'; },
   judulMenu() { return 'Cetak Jadwal ' + { kelas: 'Per Kelas', dosen: 'Per Dosen', seluruh: 'Seluruh Jadwal' }[this.st.tab]; },
   render() {
     const s = this.st, per = App.perAktif();
     let h = kepala({ crumb: ['Cetak', 'Cetak Jadwal Perkuliahan', { kelas: 'Per Kelas', dosen: 'Per Dosen', seluruh: 'Seluruh Jadwal' }[s.tab]], judul: 'Cetak Jadwal Perkuliahan', desc: 'Setiap dokumen pas satu lembar A4 dan selalu lewat pratinjau. PDF tersimpan otomatis di folder Drive semester tersebut.', aksi: App.perToggle() + btnRefresh(false) }) +
-      '<div class="tabcards">' + [['kelas', 'Per Kelas', '1 lembar per kelas (rombel)', 'building'], ['dosen', 'Per Dosen', '1 lembar per pola jam yang diajar', 'user'], ['seluruh', 'Seluruh Jadwal', '1 lembar landscape per pola', 'grid']].map(x => '<button class="' + (s.tab === x[0] ? 'on' : '') + '" data-a="nav" data-to="cetak-jadwal/' + x[0] + '"><span class="ik">' + ic(x[3]) + '</span><span><b>' + x[1] + '</b><small>' + x[2] + '</small></span></button>').join('') + '</div>';
+      '<div class="tabcards">' + [['kelas', 'Per Kelas', '1 lembar per kelas (rombel)', 'building'], ['dosen', 'Per Dosen', '1 lembar per pola jam yang diajar', 'user'], ['seluruh', 'Seluruh Jadwal', 'per pola · dibagi per prodi', 'grid']].map(x => '<button class="' + (s.tab === x[0] ? 'on' : '') + '" data-a="nav" data-to="cetak-jadwal/' + x[0] + '"><span class="ik">' + ic(x[3]) + '</span><span><b>' + x[1] + '</b><small>' + x[2] + '</small></span></button>').join('') + '</div>';
     if (!Dom.adaJadwal(per)) { this.el.innerHTML = h + belumAdaJadwal(per); return; }
     if (s.tab === 'kelas') h += this.vKelas(per); else if (s.tab === 'dosen') h += this.vDosen(per); else h += this.vSeluruh(per);
     this.el.innerHTML = h;
@@ -36,7 +36,7 @@ defPage('cetak-jadwal', {
   vKelas(per) {
     const s = this.st, all = this.rombel(per), list = all.filter(r => (!s.prodi || r.prodi === s.prodi) && (!s.smt || String(r.smt) === s.smt) && (!s.pola || r.pola === s.pola));
     const nPilih = list.filter(r => s.pilih[r.key]).length;
-    return '<div class="grid2" style="grid-template-columns:minmax(0,1fr)"><div class="card"><div class="card-h"><h3>' + ic('filter') + 'Parameter Cetak</h3><span class="sp"></span><button class="link-btn" data-a="reset">Reset</button></div><div class="card-b"><div class="fgrid">' +
+    return this.kartuMahad(per, all) + '<div class="grid2" style="grid-template-columns:minmax(0,1fr)"><div class="card"><div class="card-h"><h3>' + ic('filter') + 'Parameter Cetak</h3><span class="sp"></span><button class="link-btn" data-a="reset">Reset</button></div><div class="card-b"><div class="fgrid">' +
       '<div class="field"><label>Program Studi</label><select class="input" data-ch="prodi"><option value="">Semua Prodi</option>' + opsi(Dom.prodi().map(p => ({ v: p.Kode, l: p.Nama })), s.prodi) + '</select></div>' +
       '<div class="field"><label>Semester</label><select class="input" data-ch="smt"><option value="">Semua Semester</option>' + opsi([...new Set(all.map(r => r.smt))].sort((a, b) => a - b).map(x => ({ v: String(x), l: 'Semester ' + x })), s.smt) + '</select></div>' +
       '<div class="field"><label>Pola Jam</label><select class="input" data-ch="pola">' + opsi([{ v: '', l: 'Semua Pola' }, { v: 'Reguler', l: 'Reguler (termasuk Ma\'had Aly)' }, { v: 'Hybrid', l: 'Hybrid' }], s.pola) + '</select></div></div>' +
@@ -67,11 +67,24 @@ defPage('cetak-jadwal', {
         '<div class="row"><button class="btn" data-a="excelAll" data-v="' + p + '" ' + (j.length ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><span class="sp"></span><button class="btn btn-primary" data-a="lihatAll" data-v="' + p + '" ' + (j.length ? '' : 'disabled') + '>' + ic('eye') + 'Pratinjau &amp; Cetak</button></div></div>'; }).join('') + '</div>' +
       '<div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn btn-accent" data-a="lihatAll" data-v="">' + ic('printer') + 'Cetak Kedua Pola (2 lembar)</button></div>';
   },
+  /** (v1.7) Pengaturan jadwal Ma'had Aly berbahasa Arab: judul per kelas + daftar nama Arab yang belum diisi. */
+  kartuMahad(per, all) {
+    const mh = all.filter(r => Doc.mahad(r.kelas)); if (!mh.length) return '';
+    const t = Tata.nilai('JADWAL'), kelasL = [...new Set(mh.map(r => r.kelas))], um = Dom.unitMap(per), ids = new Set(), mkT = new Map(), dsT = new Map();
+    Dom.jadwal(per).forEach(j => { const u = um.get(j.RealisasiID); if (!u || j.Posisi !== 'GRID' || !Doc.mahad(u.kelas) || ids.has(u.id)) return; ids.add(u.id); if (!u.kur.NamaArab) mkT.set(u.kur.KodeMK, u.kur.NamaMK); u.dosen.forEach(id => { const d = DB.get('Dosen', 'ID', id); if (d && !d.NamaArab) dsT.set(id, d.Nama); }); });
+    const smt = [...new Set(mh.map(r => r.smt))].sort((a, b) => a - b)[0];
+    return '<div class="card card-b mh-card" style="margin-bottom:14px"><div class="row"><div class="ik-kotak" style="background:#E2EFDA;color:#166534">' + ic('book') + '</div><div style="flex:1;min-width:240px"><b style="font-size:15.5px">Jadwal Ma\'had Aly — format Arab (kanan ke kiri)</b><div class="muted" style="font-size:13px">' + (t.arab ? 'Aktif: kelas ' + esc(kelasL.join(', ')) + ' dicetak tanpa teks Indonesia, tabel dari kanan, baris <span class="arab">المادة</span> / <span class="arab">المحاضر</span> per hari. Matikan lewat <b>Tata Letak</b> di pratinjau bila perlu.' : 'Nonaktif — nyalakan "Ma\'had Aly: format Arab" di Tata Letak pratinjau.') + '</div></div></div>' +
+      '<div class="fgrid" style="margin-top:12px">' + kelasL.map(k => { const kk = Doc.kunciKelas(k), v = kk in this.st.judulAr ? this.st.judulAr[kk] : Doc.judulArab(k, t);
+        return '<div class="field"><label>Judul — ' + esc(k) + '</label><input class="input arab" dir="rtl" maxlength="150" data-in="judulAr" data-k="' + attr(kk) + '" value="' + attr(v) + '"><span class="help arab" dir="rtl">' + esc(Doc.baris2Arab(smt, per)) + '</span></div>'; }).join('') +
+      '<div class="field" style="align-self:end"><button class="btn" data-a="simpanJudulAr" ' + (Object.keys(this.st.judulAr).length ? '' : 'disabled') + '>' + ic('save') + 'Simpan judul</button></div></div>' +
+      (mkT.size || dsT.size ? '<div class="alert warn" style="margin:12px 0 0">' + ic('alert') + '<div><b>Nama Arab belum lengkap</b> — yang kosong dicetak dengan nama Latin.' + (mkT.size ? '<br>' + mkT.size + ' mata kuliah: ' + esc([...mkT.values()].slice(0, 6).join(', ')) + (mkT.size > 6 ? '…' : '') + ' — isi lewat ✏️ di menu <a href="#/kurikulum">Kurikulum</a> (Nama Arab).' : '') +
+        (dsT.size ? '<br>' + dsT.size + ' dosen: ' + esc([...dsT.values()].slice(0, 6).join(', ')) + (dsT.size > 6 ? '…' : '') + ' — isi kolom <b>Nama Arab</b> di menu <a href="#/dosen">Dosen</a>.' : '') + '</div></div>' : '<div class="alert ok" style="margin:12px 0 0">' + ic('okc') + '<div>Semua mata kuliah &amp; dosen kelas Ma\'had Aly sudah memiliki nama Arab.</div></div>') + '</div>';
+  },
   bukaKelas(rbs) {
     const per = App.perAktif(), satu = rbs.length === 1;
     Cetak.buka({ judul: 'Pratinjau — Jadwal Per Kelas', sub: (satu ? Dom.rombelLabel(rbs[0].prodi, rbs[0].angkatan, rbs[0].kelas, per, true) : rbs.length + ' kelas') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_KELAS',
-      simpan: 'per', namaFile: satu ? undefined : 'Jadwal Per Kelas (' + rbs.length + ' kelas) — ' + Dom.perLabel(per).replace('/', '-'),
-      buat: (ctx) => rbs.map(rb => Doc.jadwalKelas(rb, per, { orient: ctx.orient })) });
+      simpan: 'per', namaFile: satu ? undefined : 'Jadwal Per Kelas (' + rbs.length + ' kelas) — ' + Dom.perLabel(per).replace('/', '-'), tata: 'JADWAL', tataUbah: this.ubahJudul(),
+      buat: (ctx) => rbs.map(rb => Doc.jadwalKelas(rb, per, { orient: ctx.orient, tata: ctx.tata })) });
   },
   async excelKelas(rbs) {
     const per = App.perAktif(), um = Dom.unitMap(per);
@@ -83,8 +96,15 @@ defPage('cetak-jadwal', {
       return { nama: rb.prodi + ' ' + Dom.semMhs(rb.angkatan, per) + ' ' + rb.kelas, rows, lebar: [14].concat(sesi.map(() => 34)) }; });
     await Excel.tulis('Jadwal Per Kelas ' + Dom.perLabel(per).replace('/', '-'), sheets);
   },
+  /** Judul Arab yang sedang diketik (belum disimpan) ikut ke pratinjau. */
+  ubahJudul() { const j = this.st.judulAr; if (!Object.keys(j).length) return undefined; return { judulArab: Object.assign({}, Tata.nilai('JADWAL').judulArab || {}, j) }; },
   acts: {
     reset() { Object.assign(this.st, { prodi: '', smt: '', pola: '' }); this.render(); },
+    async simpanJudulAr(b) {
+      const sim = (Dom.setJson('TATA_CETAK', {}) || {}).JADWAL || {}, nilai = Object.assign({}, sim, { judulArab: Object.assign({}, sim.judulArab || {}, this.st.judulAr) });
+      const r = await denganSibuk(b, 'Menyimpan…', () => api('cetak.tata', { jenis: 'JADWAL', nilai }));
+      if (r.success) { this.st.judulAr = {}; toast('Judul jadwal Ma\'had Aly tersimpan.'); this.render(); }
+    },
     lihat1(b) { const rb = this.rombel(App.perAktif()).find(r => r.key === b.dataset.v); if (rb) this.bukaKelas([rb]); },
     excel1(b) { const rb = this.rombel(App.perAktif()).find(r => r.key === b.dataset.v); if (rb) this.excelKelas([rb]); },
     cetakKelas() { const l = this.rombel(App.perAktif()).filter(r => this.st.pilih[r.key]); if (l.length) this.bukaKelas(l); },
@@ -93,8 +113,8 @@ defPage('cetak-jadwal', {
     cetakDosen() { const ids = Object.keys(this.st.pilihD).filter(id => this.st.pilihD[id] && Dom.dosenBerjadwal(App.perAktif()).has(id)); if (ids.length) this.bukaDosen(ids); },
     lihatAll(b) {
       const per = App.perAktif(), pola = b.dataset.v ? [b.dataset.v] : ['Reguler', 'Hybrid'].filter(p => Dom.jadwal(per, p).some(x => x.Posisi === 'GRID'));
-      Cetak.buka({ judul: 'Pratinjau — Seluruh Jadwal', sub: pola.join(' & ') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH', simpan: 'per', orientasi: 'landscape', bisaOrientasi: false,
-        buat: (ctx) => pola.map(p => Doc.jadwalSeluruh(p, per, { orient: 'landscape' })) });
+      Cetak.buka({ judul: 'Pratinjau — Seluruh Jadwal', sub: pola.join(' & ') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH', simpan: 'per', orientasi: 'landscape', bisaOrientasi: false, tata: 'JADWAL',
+        buat: (ctx) => pola.map(p => Doc.jadwalSeluruh(p, per, { orient: 'landscape', tata: ctx.tata })) });
     },
     async excelAll(b) {
       const per = App.perAktif(), p = b.dataset.v, um = Dom.unitMap(per), slots = Dom.slots(p), j = Dom.jadwal(per, p).filter(x => x.Posisi === 'GRID');
@@ -106,8 +126,8 @@ defPage('cetak-jadwal', {
   },
   bukaDosen(ids) {
     const per = App.perAktif();
-    Cetak.buka({ judul: 'Pratinjau — Jadwal Per Dosen', sub: (ids.length === 1 ? Dom.dosenNama(ids[0]) : ids.length + ' dosen') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_DOSEN', simpan: 'per',
-      buat: (ctx) => ids.map(id => Doc.jadwalDosen(id, per, { orient: ctx.orient })) });
+    Cetak.buka({ judul: 'Pratinjau — Jadwal Per Dosen', sub: (ids.length === 1 ? Dom.dosenNama(ids[0]) : ids.length + ' dosen') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_DOSEN', simpan: 'per', tata: 'JADWAL',
+      buat: (ctx) => ids.map(id => Doc.jadwalDosen(id, per, { orient: ctx.orient, tata: ctx.tata })) });
   },
   ch: {
     prodi(t) { this.st.prodi = t.value; this.render(); }, smt(t) { this.st.smt = t.value; this.render(); }, pola(t) { this.st.pola = t.value; this.render(); },
@@ -116,7 +136,8 @@ defPage('cetak-jadwal', {
     pilihD(t) { this.st.pilihD[t.dataset.v] = t.checked; this.render(); },
     semuaD(t) { const s = this.st, berj = Dom.dosenBerjadwal(App.perAktif()); Dom.dosen().filter(d => berj.has(d.ID) && cocok(d.Nama + ' ' + d.NIDN, s.q)).forEach(d => { s.pilihD[d.ID] = t.checked; }); this.render(); }
   },
-  inp: { q: debounce(function (t) { this.st.q = t.value; this.render(); const i = $('[data-in="q"]', this.el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250) }
+  inp: { q: debounce(function (t) { this.st.q = t.value; this.render(); const i = $('[data-in="q"]', this.el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250),
+    judulAr(t) { this.st.judulAr[t.dataset.k] = t.value.trim(); const b = $('[data-a="simpanJudulAr"]', this.el); if (b) b.disabled = false; } }
 });
 
 /* =====================================================================
