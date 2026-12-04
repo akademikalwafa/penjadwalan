@@ -371,10 +371,13 @@ const App = {
   },
   savebar(p) {
     let bar = $('#savebar');
-    if (!p || !p.isDirty || !p.isDirty() || p !== App.cur) { if (bar) bar.remove(); return; }
+    if (!p || !p.isDirty || !p.isDirty() || p !== App.cur) { if (bar) bar.remove(); document.body.classList.remove('ada-sb'); return; }
     if (!bar) { bar = document.createElement('div'); bar.id = 'savebar'; bar.className = 'savebar'; document.body.appendChild(bar); }
+    document.body.classList.add('ada-sb');
     const info = p.dirtyInfo ? p.dirtyInfo() : { judul: 'Ada perubahan yang belum disimpan', sub: '' };
-    bar.innerHTML = ic('edit') + '<div><b>' + esc(info.judul) + '</b>' + (info.sub ? '<small>' + esc(info.sub) + '</small>' : '') + '</div><button class="btn btn-ghost" id="sb-batal">Batal</button><button class="btn btn-accent" id="sb-simpan">' + ic('save') + 'Simpan Perubahan</button>';
+    /* (v1.8) bilah ringkas satu baris di semua ukuran layar; teks panjang dipotong (lengkap di tooltip) */
+    bar.title = info.judul + (info.sub ? ' — ' + info.sub : '');
+    bar.innerHTML = ic('edit') + '<div class="sb-tx"><b>' + esc(info.judul) + '</b>' + (info.sub ? '<small>' + esc(info.sub) + '</small>' : '') + '</div><button class="btn btn-ghost" id="sb-batal">Batal</button><button class="btn btn-accent" id="sb-simpan">' + ic('save') + '<span>Simpan<span class="sb-pj"> Perubahan</span></span></button>';
     $('#sb-batal').onclick = async () => { if (await konfirmasi('Buang semua perubahan yang belum disimpan?', { danger: true, ok: 'Buang' })) { p.buang(); App.savebar(p); } };
     $('#sb-simpan').onclick = (e) => p.simpan(e.currentTarget);
   }

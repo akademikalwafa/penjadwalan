@@ -712,8 +712,13 @@ defPage('ujian', {
 defPage('lampau', {
   admin: true,
   deps: ['Kurikulum', 'Realisasi', 'Angkatan', 'Prodi', 'Kelas', 'Dosen', 'Jadwal', 'Pddikti'], refreshTabel: ['Kurikulum', 'Realisasi', 'Dosen'],
-  st: { per: '', prodi: '', semua: false, cek: {}, dsn: {}, auto: true, q: '' },
+  st: { per: '', prodi: '', semua: false, cek: {}, dsn: {}, auto: true, q: '', ang: '', tutup: null, tanpaArsip: null, tanpaKunci: null },
   isDirty() { return Object.keys(this.st.cek).length + Object.keys(this.st.dsn).length > 0; },
+  /** (v1.8) Buka/tutup kartu angkatan & kelompok kelas — diingat di browser ini (per prodi·angkatan[·kelas]). */
+  lipatMuat() { const s = this.st; if (!s.tutup) s.tutup = LS.get('pa:lpTutup', {}) || {}; if (s.tanpaArsip === null) s.tanpaArsip = !!LS.get('pa:lpTanpaArsip', false); if (s.tanpaKunci === null) s.tanpaKunci = !!LS.get('pa:lpTanpaKunci', false); },
+  lipatSimpan() { LS.set('pa:lpTutup', this.st.tutup); },
+  kunciA(th) { return 'A|' + this.st.prodi + '|' + th; },
+  kunciK(th, kl) { return 'K|' + this.st.prodi + '|' + th + '|' + kl; },
   dirtyInfo() { const a = Object.keys(this.st.cek).length, b = Object.keys(this.st.dsn).length; return { judul: [a ? a + ' centang MK' : '', b ? b + ' dosen pengampu' : ''].filter(Boolean).join(' · ') + ' belum disimpan', sub: 'Semester lampau ' + Dom.perLabel(this.st.per) + ' — tidak mengubah semester berjalan/disusun.' }; },
   buang() { this.st.cek = {}; this.st.dsn = {}; this.render(); },
   urut(k) { const p = Dom.perObj(k); return parseInt(p.ta, 10) * 2 + (p.smt === 'Genap' ? 1 : 0); },
@@ -776,13 +781,18 @@ defPage('lampau', {
     const opsD = (v, ph, k) => { const rk = k ? Rekom.untuk({ prodi: k.Prodi, kode: k.KodeMK, nama: k.NamaMK }).slice(0, 5) : [], diRek = rk.some(x => x.id === v);
       return '<option value="">' + ph + '</option>' + (rk.length ? '<optgroup label="★ Rekomendasi — pernah mengampu MK ini">' + rk.map(x => { const d = DB.get('Dosen', 'ID', x.id) || {}; return '<option value="' + attr(x.id) + '"' + (x.id === v ? ' selected' : '') + '>★ ' + esc(d.Nama || x.id) + nidnT(d) + ' — ' + esc(Rekom.label(x)) + '</option>'; }).join('') + '</optgroup><optgroup label="Semua dosen">' : '') +
         Dom.dosen().filter(x => !(diRek && x.ID === v)).map(x => '<option value="' + attr(x.ID) + '"' + (x.ID === v ? ' selected' : '') + '>' + esc(x.Nama) + nidnT(x) + '</option>').join('') + (rk.length ? '</optgroup>' : ''); };
-    const angL = this.angkatanPer(per, s.prodi), kurP = DB.rows('Kurikulum').filter(k => k.Prodi === s.prodi), kelasUrut = (a, b) => num(Dom.kelasObj(a).Urutan, 99) - num(Dom.kelasObj(b).Urutan, 99) || String(a).localeCompare(b);
+    this.lipatMuat();
+    const arsipSet = Dom.angkatanArsip(), angSemua = this.angkatanPer(per, s.prodi), angPilih = angSemua.filter(th => !(s.tanpaArsip && arsipSet.has(th)));
+    if (s.ang && !angPilih.includes(s.ang)) s.ang = '';
+    const angL = s.ang ? [s.ang] : angPilih, kurP = DB.rows('Kurikulum').filter(k => k.Prodi === s.prodi), kelasUrut = (a, b) => num(Dom.kelasObj(a).Urutan, 99) - num(Dom.kelasObj(b).Urutan, 99) || String(a).localeCompare(b);
     const kartu = (th) => {
       const sm = Dom.semMhs(th, per), mk = kurP.filter(k => String(k.Angkatan) === th && (Dom.mkDibuka(k) || this.dicentang(k) || k.DibukaPada === per)), arsip = Dom.angkatanArsip().has(th);
-      const tampil = mk.filter(k => (s.semua || String(k.Semester) === String(sm) || this.dicentang(k) || k.DibukaPada === per) && cocok(k.KodeMK + ' ' + k.NamaMK + ' ' + (k.NamaArab || ''), s.q));
+      const tampil = mk.filter(k => (s.semua || String(k.Semester) === String(sm) || this.dicentang(k) || k.DibukaPada === per) && cocok(k.KodeMK + ' ' + k.NamaMK + ' ' + (k.NamaArab || ''), s.q) && !(s.tanpaKunci && this.kunci(k) && !this.final(k)));
       const buka = mk.filter(k => this.dicentang(k)), fin = mk.filter(k => this.final(k)), tanpaD = buka.filter(k => !this.dosenVal(k).Dosen1), sks = [...new Map(buka.map(k => [k.KodeMK, num(k.SKS, 0)])).values()].reduce((a, b) => a + b, 0);
       const kelas = [...new Set(tampil.map(k => k.Kelas))].sort(kelasUrut);
-      const baris = kelas.map(kl => '<tr class="lp-kls"><td colspan="8">' + badgeKelas(kl) + ' <span class="faint">' + tampil.filter(k => k.Kelas === kl && this.dicentang(k)).length + ' MK dipilih</span></td></tr>' +
+      const baris = kelas.map(kl => { const kk = this.kunciK(th, kl), tt = !!s.tutup[kk], nKl = tampil.filter(k => k.Kelas === kl).length;
+        return '<tbody class="lp-g' + (tt ? ' tutup' : '') + '" data-g="' + attr(kk) + '"><tr class="lp-kls" data-a="lipatK" data-k="' + attr(kk) + '" title="Klik untuk ' + (tt ? 'membuka' : 'menutup') + ' daftar MK kelas ini"><td colspan="7">' + badgeKelas(kl) + ' <span class="faint">' + tampil.filter(k => k.Kelas === kl && this.dicentang(k)).length + ' MK dipilih · ' + nKl + ' MK</span></td>' +
+          '<td class="lp-chev-td"><span class="lp-tt faint">' + (tt ? 'tertutup' : '') + '</span><button class="lp-chev" type="button" aria-label="Buka/tutup kelas ' + attr(kl) + '" aria-expanded="' + (!tt) + '">' + ic('down', 'ic-sm') + '</button></td></tr>' +
         tampil.filter(k => k.Kelas === kl).sort((a, b) => num(a.Semester) - num(b.Semester) || String(a.KodeMK).localeCompare(b.KodeMK)).map(k => {
           const on = this.dicentang(k), kc = this.kunci(k), dv = this.dosenVal(k), kotor = k.ID in s.cek || k.ID in s.dsn, dis = kc || !on ? ' disabled' : '';
           const st = this.final(k) ? '<span class="badge ok">' + ic('okc', 'ic-sm') + 'Final</span>' : kc ? '<span class="badge info">' + esc(kc) + '</span>' : on ? (dv.Dosen1 ? '<span class="badge info">Dibuka</span>' : '<span class="badge warn">Belum ada dosen</span>') : '<span class="faint">—</span>';
@@ -791,20 +801,40 @@ defPage('lampau', {
             '<td class="center"><b>' + esc(k.SKS) + '</b></td>' +
             '<td style="min-width:200px"><select class="input sm' + (on && !dv.Dosen1 && !kc ? ' kosong' : '') + '" data-ch="d" data-f="Dosen1" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen1, '— dosen pengampu —', k) + '</select></td>' +
             '<td style="min-width:170px">' + (k.Tahfidz === 'YA' ? '<select class="input sm" data-ch="d" data-f="Dosen2" data-id="' + attr(k.ID) + '"' + dis + '>' + opsD(dv.Dosen2, '— dosen 2 (opsional) —', k) + '</select>' : '<span class="faint">—</span>') + '</td>' +
-            '<td class="nowrap">' + st + '</td></tr>'; }).join('')).join('');
-      return '<div class="card lp-card" style="margin-bottom:16px"><div class="card-h"><span class="badge navy sq">Angkatan ' + esc(th) + '</span><h3>Semester ' + sm + '</h3>' + (arsip ? '<span class="badge sq">' + ic('archive', 'ic-sm') + 'diarsipkan</span>' : '') +
+            '<td class="nowrap">' + st + '</td></tr>'; }).join('') + '</tbody>'; }).join('');
+      const ta = !!s.tutup[this.kunciA(th)];
+      return '<div class="card lp-card' + (ta ? ' tutup' : '') + '" data-th="' + attr(th) + '" style="margin-bottom:16px"><div class="card-h"><span class="badge navy sq">Angkatan ' + esc(th) + '</span><h3>Semester ' + sm + '</h3>' + (arsip ? '<span class="badge sq">' + ic('archive', 'ic-sm') + 'diarsipkan</span>' : '') +
         '<span class="badge">' + buka.length + ' MK · ' + sks + ' SKS</span>' + (buka.length ? '<span class="badge ' + (fin.length === buka.length ? 'ok' : '') + '">' + fin.length + '/' + buka.length + ' final</span>' : '') + (tanpaD.length ? '<span class="badge warn">' + tanpaD.length + ' tanpa dosen</span>' : '') + '<span class="sp"></span>' +
         '<button class="btn btn-sm" data-a="semuaSmt" data-v="' + attr(th) + '" title="Centang semua MK semester ' + sm + ' angkatan ' + th + '">' + ic('check', 'ic-sm') + 'Centang semua Smt ' + sm + '</button>' +
-        '<button class="btn btn-sm btn-ghost" data-a="resetAng" data-v="' + attr(th) + '">Reset</button></div>' +
-        '<div class="tbl-wrap"><table class="tbl compact lp-tbl"><thead><tr><th class="center">Pilih</th><th class="center">Smt</th><th>Kode</th><th>Mata Kuliah</th><th class="center">SKS</th><th>Dosen Pengampu</th><th>Dosen 2</th><th>Status</th></tr></thead><tbody>' +
-        (baris || '<tr><td colspan="8">' + kosong(mk.length ? 'Tidak ada MK semester ' + sm + ' pada filter ini. Centang "Tampilkan MK semua semester" bila perlu.' : 'Angkatan ' + th + ' belum punya kurikulum ' + s.prodi + '. Impor lewat menu Kurikulum.', 'book') + '</td></tr>') + '</tbody></table></div></div>';
+        '<button class="btn btn-sm btn-ghost" data-a="resetAng" data-v="' + attr(th) + '">Reset</button>' +
+        '<button class="btn btn-sm lp-chev-a" data-a="lipatA" data-v="' + attr(th) + '" aria-expanded="' + (!ta) + '" title="' + (ta ? 'Buka' : 'Tutup') + ' daftar MK angkatan ' + attr(th) + '">' + ic('down', 'ic-sm') + '<span>' + (ta ? 'Buka' : 'Tutup') + '</span></button></div>' +
+        '<div class="lp-ringkas" data-a="lipatA" data-v="' + attr(th) + '">' + ic('eyeoff', 'ic-sm') + ' Daftar ' + tampil.length + ' MK disembunyikan — klik untuk membuka</div>' +
+        '<div class="tbl-wrap"><table class="tbl compact lp-tbl"><thead><tr><th class="center">Pilih</th><th class="center">Smt</th><th>Kode</th><th>Mata Kuliah</th><th class="center">SKS</th><th>Dosen Pengampu</th><th>Dosen 2</th><th class="lp-st-h">Status' + (kelas.length > 1 ? '<button class="lp-chev lp-chev-all" type="button" data-a="lipatKSemua" data-v="' + attr(th) + '" title="Buka/tutup semua kelas angkatan ini">' + ic('down', 'ic-sm') + '</button>' : '') + '</th></tr></thead>' +
+        (baris || '<tbody><tr><td colspan="8">' + kosong(mk.length ? 'Tidak ada MK semester ' + sm + ' pada filter ini. Centang "Tampilkan MK semua semester" bila perlu.' : 'Angkatan ' + th + ' belum punya kurikulum ' + s.prodi + '. Impor lewat menu Kurikulum.', 'book') + '</td></tr></tbody>') + '</table></div></div>';
     };
     const kurProdiPer = kurPer.filter(k => k.Prodi === s.prodi), finProdi = kurProdiPer.filter(k => k.Permanen === 'YA').length;
-    const bar = '<div class="row" style="margin:0 2px 12px"><b style="color:var(--primary)">' + ic('layers', 'ic-sm') + ' ' + esc(Dom.prodiNama(s.prodi)) + '</b><span class="muted">· ' + angL.length + ' angkatan kuliah di ' + esc(Dom.perLabel(per)) + ' · ' + kurProdiPer.length + ' MK dibuka · ' + finProdi + ' final</span><span class="sp"></span>' +
+    const bar = '<div class="row" style="margin:0 2px 12px"><b style="color:var(--primary)">' + ic('layers', 'ic-sm') + ' ' + esc(Dom.prodiNama(s.prodi)) + '</b><span class="muted">· ' + angSemua.length + ' angkatan kuliah di ' + esc(Dom.perLabel(per)) + ' · ' + kurProdiPer.length + ' MK dibuka · ' + finProdi + ' final</span><span class="sp"></span>' +
       (finProdi ? '<button class="btn btn-ghost" data-a="bukaFinal">' + ic('unlock') + 'Buka Final ' + esc(s.prodi) + '</button>' : '') +
       '<button class="btn btn-ok" data-a="finalkan" ' + (kurPer.some(k => k.Permanen !== 'YA') || this.isDirty() ? '' : 'disabled') + '>' + ic('okc') + 'Finalkan…</button></div>';
-    this.el.innerHTML = head + info + ctl + kpis + bar + (angL.length ? angL.map(kartu).join('') : '<div class="card card-b">' + kosong('Tidak ada angkatan ' + esc(s.prodi) + ' yang berkuliah pada ' + esc(Dom.perLabel(per)) + ' (atau kurikulumnya belum diimpor).', 'cap') + '</div>');
+    /* (v1.8) navigasi: pilih angkatan, sembunyikan angkatan diarsipkan, buka/tutup semua */
+    const nav = angSemua.length ? '<div class="card card-b lp-nav"><div class="row gap-s"><span class="lbl">ANGKATAN:</span><div class="row gap-s">' +
+        ['', ...angPilih].map(th => '<button class="chip' + (s.ang === th ? ' on' : '') + '" data-a="angLp" data-v="' + attr(th) + '"' + (th && arsipSet.has(th) ? ' title="Angkatan ' + attr(th) + ' sudah diarsipkan"' : '') + '>' + (th ? esc(th) + ' · Smt ' + Dom.semMhs(th, per) + (arsipSet.has(th) ? ' ' + ic('archive', 'ic-sm') : '') : 'Semua (' + angPilih.length + ')') + '</button>').join('') + '</div>' +
+        (arsipSet.size && angSemua.some(th => arsipSet.has(th)) ? '<label class="chk" style="margin-left:4px"><input type="checkbox" data-ch="tanpaArsip" ' + (s.tanpaArsip ? 'checked' : '') + '> Sembunyikan angkatan diarsipkan</label>' : '') +
+        '<label class="chk" style="margin-left:4px" title="MK berstatus Permanen/Sudah dibuka di periode lain tidak dapat dicentang di periode ini"><input type="checkbox" data-ch="tanpaKunci" ' + (s.tanpaKunci ? 'checked' : '') + '> Sembunyikan MK milik periode lain</label><span class="sp"></span>' +
+        '<button class="btn btn-sm" data-a="lipatSemua" data-v="buka">' + ic('down', 'ic-sm') + 'Buka semua</button><button class="btn btn-sm" data-a="lipatSemua" data-v="tutup">' + ic('down', 'ic-sm lp-rot') + 'Tutup semua</button><button class="btn btn-sm" data-a="lipatSemua" data-v="final" title="Tutup kartu angkatan yang seluruh MK-nya sudah final">' + ic('okc', 'ic-sm') + 'Tutup yang sudah final</button></div></div>' : '';
+    this.el.innerHTML = head + info + ctl + kpis + bar + nav + (angL.length ? angL.map(kartu).join('') : '<div class="card card-b">' + kosong('Tidak ada angkatan ' + esc(s.prodi) + ' yang berkuliah pada ' + esc(Dom.perLabel(per)) + ' (atau kurikulumnya belum diimpor).', 'cap') + '</div>');
     App.savebar(this);
+  },
+  terapLipatA(card, tt) {
+    card.classList.toggle('tutup', tt);
+    const b = $('.lp-chev-a', card); if (b) { b.setAttribute('aria-expanded', String(!tt)); b.title = (tt ? 'Buka' : 'Tutup') + ' daftar MK angkatan ' + card.dataset.th; const sp = $('span', b); if (sp) sp.textContent = tt ? 'Buka' : 'Tutup'; }
+  },
+  terapLipatK(g, tt) {
+    g.classList.toggle('tutup', tt);
+    const tr = $('tr.lp-kls', g); if (!tr) return;
+    tr.title = 'Klik untuk ' + (tt ? 'membuka' : 'menutup') + ' daftar MK kelas ini';
+    const t = $('.lp-tt', tr); if (t) t.textContent = tt ? 'tertutup' : '';
+    const c = $('.lp-chev', tr); if (c) c.setAttribute('aria-expanded', String(!tt));
   },
   segarBaris(k) {
     const tr = $('tr[data-row="' + CSS.escape(k.ID) + '"]', this.el); if (!tr) return;
@@ -825,6 +855,39 @@ defPage('lampau', {
       l.forEach(k => this.setCek(k, true)); this.render();
       toast(l.length + ' MK semester ' + sm + ' angkatan ' + th + ' dicentang. Isi dosen lalu Simpan.', 'info');
     },
+    /* (v1.8) buka/tutup tanpa menggambar ulang halaman (posisi gulir tetap) */
+    lipatA(b) {
+      const th = b.dataset.v, k = this.kunciA(th), tt = !this.st.tutup[k], card = b.closest('.lp-card');
+      if (tt) this.st.tutup[k] = true; else delete this.st.tutup[k]; this.lipatSimpan();
+      if (!card) return;
+      this.terapLipatA(card, tt);
+      const tb = ($('#topbar') || { offsetHeight: 62 }).offsetHeight, top = card.getBoundingClientRect().top;
+      if (tt && top < tb) window.scrollTo({ top: Math.max(0, top + window.scrollY - tb - 10) });   /* kartu yang ditutup dari tengah daftar tetap terlihat */
+    },
+    lipatK(b) {
+      const k = b.dataset.k, tt = !this.st.tutup[k], g = b.closest('tbody.lp-g');
+      if (tt) this.st.tutup[k] = true; else delete this.st.tutup[k]; this.lipatSimpan();
+      if (g) this.terapLipatK(g, tt);
+    },
+    lipatKSemua(b) {
+      const card = b.closest('.lp-card'); if (!card) return;
+      const gs = $$('tbody.lp-g', card), tt = gs.some(g => !g.classList.contains('tutup'));
+      gs.forEach(g => { if (tt) this.st.tutup[g.dataset.g] = true; else delete this.st.tutup[g.dataset.g]; this.terapLipatK(g, tt); }); this.lipatSimpan();
+    },
+    lipatSemua(b) {
+      const v = b.dataset.v, per = this.st.per;
+      $$('.lp-card', this.el).forEach(card => {
+        const th = card.dataset.th, k = this.kunciA(th);
+        let tt = v === 'tutup';
+        if (v === 'final') { const buka = DB.rows('Kurikulum').filter(x => x.Prodi === this.st.prodi && String(x.Angkatan) === th && this.dicentang(x)); tt = buka.length > 0 && buka.every(x => this.final(x)) ? true : !!this.st.tutup[k]; }
+        if (tt) this.st.tutup[k] = true; else delete this.st.tutup[k];
+        if (v === 'buka') $$('tbody.lp-g', card).forEach(g => { delete this.st.tutup[g.dataset.g]; this.terapLipatK(g, false); });
+        this.terapLipatA(card, tt);
+      });
+      this.lipatSimpan();
+      if (v === 'final') toast('Kartu angkatan yang seluruh MK-nya sudah final (' + Dom.perLabel(per) + ') ditutup.', 'info');
+    },
+    angLp(b) { this.st.ang = b.dataset.v; this.render(); window.scrollTo({ top: Math.max(0, ($('.lp-nav', this.el) || this.el).getBoundingClientRect().top + window.scrollY - 80) }); },
     resetAng(b) { DB.rows('Kurikulum').filter(k => k.Prodi === this.st.prodi && String(k.Angkatan) === b.dataset.v).forEach(k => { delete this.st.cek[k.ID]; delete this.st.dsn[k.ID]; }); this.render(); },
     async finalkan(b) {
       if (this.isDirty()) { if (!(await konfirmasi('Simpan perubahan terlebih dahulu, lalu lanjut memfinalkan?', { ok: 'Simpan & lanjut' }))) return; if (!(await this.simpan(b))) return; }
@@ -856,6 +919,8 @@ defPage('lampau', {
       Object.assign(this.st, { per: t.value, cek: {}, dsn: {} }); this.render();
     },
     semua(t) { this.st.semua = t.checked; this.render(); },
+    tanpaArsip(t) { this.st.tanpaArsip = t.checked; LS.set('pa:lpTanpaArsip', t.checked); this.render(); },
+    tanpaKunci(t) { this.st.tanpaKunci = t.checked; LS.set('pa:lpTanpaKunci', t.checked); this.render(); },
     auto(t) { this.st.auto = t.checked; },
     cek(t) { const k = DB.get('Kurikulum', 'ID', t.dataset.id); if (!k) return; this.setCek(k, t.checked); this.segarBaris(k); },
     d(t) {
