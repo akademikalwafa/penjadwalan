@@ -441,3 +441,14 @@
 .jd.ma .ar-t td.ds { color: #1F2937; }
 .jd.ma .ar-t td.na { background: #F3F4F6; }
 .jd.ma .foot { margin-top: .6em; }
+/* v1.9 · kop satu halaman penuh (latar tepi ke tepi) */
+.a4 .kop-latar { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+.a4 .kop-latar.land { background-repeat: no-repeat; background-position: top center; background-size: 100% auto; }
+.a4.kop-penuh .a4-in { z-index: 1; }
+.a4 i.kop-hal { display: none; }
+/* v1.9 · daftar hadir: catatan & tanda tangan penanggung jawab sejajar di kaki halaman */
+.dh .bawah { display: flex; align-items: flex-end; gap: 1.6em; margin-top: .9em; }
+.dh .bawah .cat { flex: 1; margin-top: 0; }
+.dh .bawah .ttd { flex: none; width: 15em; text-align: center; font-size: .9em; }
+.dh .bawah .ttd .sp { height: 4.2em; }
+.dh .bawah.tanpa-cat { justify-content: flex-end; }

@@ -744,8 +744,12 @@ defPage('pengaturan', {
     let js = null; try { js = raw ? JSON.parse(raw) : null; } catch (e) { js = null; }
     return Array.isArray(js) && js.length ? js.map(b => Object.assign({ teks: '', ukuran: 10, tebal: false, miring: false, arab: false, warna: '#111827' }, b)) : Doc.kopBawaan().map(b => Object.assign({ tebal: false, miring: false, arab: false }, b));
   },
-  kopCfgKerja() { return { mode: this.v('KOP_MODE', 'bawaan'), baris: this.kopBarisKerja(), garis: this.v('KOP_GARIS', 'ganda'), logo: this.v('KOP_LOGO', 'kiri'), rata: this.v('KOP_RATA', 'tengah'), mm: num(this.v('KOP_LOGO_MM', '22'), 22), tinggi: num(this.v('KOP_TINGGI', '30'), 30) }; },
-  kopPratinjau() { return '<div class="kop-kertas"><div class="kop-in">' + Doc.kopDari(this.kopCfgKerja()) + '<div class="kop-isi"><div></div><div></div><div style="width:70%"></div><div></div><div style="width:55%"></div></div></div></div>'; },
+  kopCfgKerja() { return { mode: this.v('KOP_MODE', 'bawaan'), baris: this.kopBarisKerja(), garis: this.v('KOP_GARIS', 'ganda'), logo: this.v('KOP_LOGO', 'kiri'), rata: this.v('KOP_RATA', 'tengah'), mm: num(this.v('KOP_LOGO_MM', '22'), 22), tinggi: num(this.v('KOP_TINGGI', '30'), 30),
+    halAtas: num(this.v('KOP_HAL_ATAS', '42'), 42), halBawah: num(this.v('KOP_HAL_BAWAH', '22'), 22), halSamping: num(this.v('KOP_HAL_SAMPING', '18'), 18) }; },
+  kopPratinjau() {
+    const c = this.kopCfgKerja(), hal = (DB.raw.Aset || {}).kophal;
+    if (c.mode === 'halaman' && hal) return '<div class="kop-kertas hal"><img class="kop-latar" src="' + hal + '" alt=""><div class="kop-hal-isi" style="inset:' + c.halAtas + 'mm ' + c.halSamping + 'mm ' + c.halBawah + 'mm"><div class="kop-isi"><div style="width:40%;margin-left:auto;margin-right:auto;height:9px;background:#CBD5E1"></div><div></div><div></div><div style="width:70%"></div><div></div><div></div><div style="width:55%"></div><div></div><div style="width:80%"></div></div></div></div>';
+    return '<div class="kop-kertas"><div class="kop-in">' + Doc.kopDari(this.kopCfgKerja()) + '<div class="kop-isi"><div></div><div></div><div style="width:70%"></div><div></div><div style="width:55%"></div></div></div></div>'; },
   kopSegarkan() { const el = $('#kop-pv', this.el); if (el) { el.innerHTML = this.kopPratinjau(); this.kopZoom(); } },
   kopZoom() { const w = $('#kop-pv', this.el); const k = w && w.querySelector('.kop-kertas'); if (!k) return; k.style.zoom = ''; const cs = getComputedStyle(w), z = Math.min(1, (w.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2) / k.offsetWidth); k.style.zoom = z > 0 ? z : 1; },
   v_kop() {
@@ -766,8 +770,12 @@ defPage('pengaturan', {
     const logoKartu = (j, nama, kunci) => '<div class="kop-aset"><div class="kop-aset-g">' + (aset[kunci] ? '<img src="' + aset[kunci] + '" alt="' + nama + '">' : '<span class="faint">' + (kunci === 'logo2' ? 'Memakai logo utama' : 'Logo bawaan aplikasi') + '</span>') + '</div><b>' + nama + '</b><div class="row gap-s" style="justify-content:center"><button class="btn btn-sm" data-a="aset" data-v="' + j + '">' + ic('upload', 'ic-sm') + (aset[kunci] ? 'Ganti' : 'Unggah') + '</button>' + (aset[kunci] ? '<button class="btn btn-sm btn-icon" data-a="asetHapus" data-v="' + j + '" title="Hapus">' + ic('trash', 'ic-sm') + '</button>' : '') + '</div></div>';
     const jenis = Object.keys(Tata.SPEC);
     return '<div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr))"><div class="stack" style="min-width:0">' +
-      '<div class="card"><div class="card-h"><h3>' + ic('image') + 'Sumber Kop Surat</h3><span class="sp"></span>' + seg('KOP_MODE', [['bawaan', 'Disusun di aplikasi'], ['gambar', 'Gambar / Google Docs']], mode) + '</div><div class="card-b">' +
-        (mode === 'gambar' ? (aset.kop ? '<div class="kop-gb-pv"><img src="' + aset.kop + '" alt="Kop"></div>' : '<div class="alert warn" style="margin:0 0 12px">' + ic('alert') + '<div>Belum ada gambar kop. Unggah gambar atau ambil dari Google Docs — sampai itu, dokumen memakai kop yang disusun di aplikasi.</div></div>') +
+      '<div class="card"><div class="card-h"><h3>' + ic('image') + 'Sumber Kop Surat</h3><span class="sp"></span>' + seg('KOP_MODE', [['bawaan', 'Disusun di aplikasi'], ['gambar', 'Gambar / Google Docs'], ['halaman', 'Satu halaman penuh']], mode) + '</div><div class="card-b">' +
+        (mode === 'halaman' ? (aset.kophal ? '<div class="kop-gb-pv"><img src="' + aset.kophal + '" alt="Kop satu halaman" style="max-height:260px;width:auto;margin:0 auto"></div>' : '<div class="alert warn" style="margin:0 0 12px">' + ic('alert') + '<div>Belum ada kop satu halaman. Unggah gambar satu halaman A4 (kepala + hiasan bawah, tepi ke tepi) atau ambil halaman 1 Google Docs — sampai itu, dokumen memakai kop yang disusun di aplikasi.</div></div>') +
+          '<div class="row" style="margin-top:12px"><button class="btn" data-a="kopHalUnggah">' + ic('upload') + 'Unggah Gambar 1 Halaman</button><button class="btn btn-primary" data-a="kopHalDoc">' + ic('filetext') + 'Ambil Halaman 1 Google Docs</button>' + (aset.kophal ? '<button class="btn btn-icon btn-ghost" data-a="asetHapus" data-v="KOPHAL" title="Hapus kop satu halaman">' + ic('trash', 'ic-sm') + '</button>' : '') + '</div>' +
+          [['KOP_HAL_ATAS', 'Area kepala (isi dimulai di bawahnya)', 5, 150, '42'], ['KOP_HAL_BAWAH', 'Ruang bawah (hiasan kaki)', 0, 100, '22'], ['KOP_HAL_SAMPING', 'Margin kiri-kanan isi', 5, 40, '18']].map(z => '<div class="tt-row" style="margin-top:10px;max-width:460px"><label>' + z[1] + '</label><input type="range" min="' + z[2] + '" max="' + z[3] + '" step="1" data-ch="kopHal" data-k="' + z[0] + '" value="' + attr(this.v(z[0], z[4])) + '"><span class="mono">' + esc(this.v(z[0], z[4])) + ' mm</span></div>').join('') +
+          '<span class="help">Gambar kop dipasang tepi ke tepi sebagai latar halaman (tanpa margin putih), seperti kertas kop resmi. Area kepala & ruang bawah terdeteksi otomatis saat mengunggah; geser bila perlu lalu Simpan. Dokumen mendatar (landscape) hanya menampilkan bagian kepala.</span>'
+        : mode === 'gambar' ? (aset.kop ? '<div class="kop-gb-pv"><img src="' + aset.kop + '" alt="Kop"></div>' : '<div class="alert warn" style="margin:0 0 12px">' + ic('alert') + '<div>Belum ada gambar kop. Unggah gambar atau ambil dari Google Docs — sampai itu, dokumen memakai kop yang disusun di aplikasi.</div></div>') +
           '<div class="row" style="margin-top:12px"><button class="btn" data-a="kopUnggah">' + ic('upload') + 'Unggah Gambar Kop</button><button class="btn btn-primary" data-a="kopDoc">' + ic('filetext') + 'Ambil dari Google Docs</button>' + (aset.kop ? '<button class="btn btn-icon btn-ghost" data-a="asetHapus" data-v="KOP" title="Hapus gambar kop">' + ic('trash', 'ic-sm') + '</button>' : '') + '</div>' +
           '<div class="tt-row" style="margin-top:14px;max-width:420px"><label>Tinggi kop pada kertas</label><input type="range" min="10" max="90" step="1" data-ch="kopTinggi" value="' + attr(this.v('KOP_TINGGI', '30')) + '"><span class="mono">' + esc(this.v('KOP_TINGGI', '30')) + ' mm</span></div>' +
           '<span class="help">Google Docs: buat dokumen berisi kop resmi di bagian atas halaman pertama, bagikan ke akun pemilik aplikasi (minimal Pelihat), tempel tautannya, lalu atur batas potong. Hasilnya disimpan sebagai gambar di folder Aset.</span>'
@@ -800,6 +808,64 @@ defPage('pengaturan', {
     delete this.st.nilai.KOP_MODE;
     toast('Kop surat tersimpan dan dipakai pada dokumen yang menampilkan kop.');
     this.render(); return true;
+  },
+  /** (v1.9) Halaman kop (PDF halaman 1 / gambar) → kanvas utuh. */
+  async kopHalKanvas(data) {
+    if (/pdf/.test(data.mime)) {
+      const lib = await Lib.pdfjs(), bin = atob(data.berkas64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      const pdf = await lib.getDocument({ data: u8, isEvalSupported: false }).promise, pg = await pdf.getPage(1), v1 = pg.getViewport({ scale: 1 });
+      const vp = pg.getViewport({ scale: 1400 / v1.width }), k = document.createElement('canvas'); k.width = Math.round(vp.width); k.height = Math.round(vp.height);
+      const g = k.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, k.width, k.height); await pg.render({ canvasContext: g, viewport: vp }).promise; return k;
+    }
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = data.url || ('data:' + data.mime + ';base64,' + data.berkas64); });
+    const w = Math.min(1400, img.naturalWidth), k = document.createElement('canvas'); k.width = w; k.height = Math.round(img.naturalHeight * w / img.naturalWidth);
+    const g = k.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, k.width, k.height); g.drawImage(img, 0, 0, k.width, k.height); return this.kopHalTrim(k);
+  },
+  /** (v1.9) Buang bingkai seragam (mis. latar abu-abu tangkapan layar) di sekeliling halaman. */
+  kopHalTrim(k) {
+    const W = k.width, H = k.height, px = k.getContext('2d').getImageData(0, 0, W, H).data, at = (x, y) => (y * W + x) * 4;
+    const seragam = (ambil, n) => { let r = 0, g = 0, b = 0; const v = []; for (let i = 0; i < n; i += 2) { const j = ambil(i); v.push(j); r += px[j]; g += px[j + 1]; b += px[j + 2]; } const c = v.length; r /= c; g /= c; b /= c;
+      if (r + g + b > 748) return false; return v.every(j => Math.abs(px[j] - r) + Math.abs(px[j + 1] - g) + Math.abs(px[j + 2] - b) < 30); };
+    let t = 0, bw = H - 1, l = 0, rt = W - 1;
+    while (t < H * 0.1 && seragam(i => at(i, t), W)) t++;
+    while (bw > H * 0.9 && seragam(i => at(i, bw), W)) bw--;
+    while (l < W * 0.1 && seragam(i => at(l, i), H)) l++;
+    while (rt > W * 0.9 && seragam(i => at(rt, i), H)) rt--;
+    if (!t && !l && bw === H - 1 && rt === W - 1) return k;
+    const c = document.createElement('canvas'); c.width = rt - l + 1; c.height = bw - t + 1; c.getContext('2d').drawImage(k, l, t, c.width, c.height, 0, 0, c.width, c.height); return c;
+  },
+  /** (v1.9) Deteksi tinggi kepala & hiasan bawah (mm, kertas A4 tegak) dari kanvas halaman kop. */
+  kopHalDeteksi(k) {
+    const W = k.width, H = k.height, px = k.getContext('2d').getImageData(0, 0, W, H).data;
+    const x0 = Math.round(W * 0.03), x1 = Math.round(W * 0.97);
+    const isi = (y) => { let n = 0; for (let x = x0; x < x1; x += 2) { const i = (y * W + x) * 4; if (255 * 3 - (px[i] + px[i + 1] + px[i + 2]) > 60) { n++; if (n > 2) return true; } } return false; };
+    const celah = Math.max(4, Math.round(H * 0.012));
+    let y = 0; while (y < H * 0.4 && !isi(y)) y++;
+    let akhir = y, kosong = 0; for (let z = y; z < H * 0.45; z++) { if (isi(z)) { akhir = z; kosong = 0; } else if (++kosong > celah) break; }
+    let yb = H - 1; while (yb > H * 0.6 && !isi(yb)) yb--;
+    let awalB = yb, kosB = 0; for (let z = yb; z > H * 0.55; z--) { if (isi(z)) { awalB = z; kosB = 0; } else if (++kosB > celah) break; }
+    const mm = (v) => v / H * 297;
+    return { atas: Math.round(Math.min(150, Math.max(15, mm(akhir) + 7))), bawah: yb > H * 0.6 ? Math.round(Math.min(100, Math.max(8, mm(H - awalB) + 4))) : 12 };
+  },
+  /** (v1.9) Dialog pratinjau kop satu halaman: atur area kepala/bawah/samping, lalu simpan sebagai latar. */
+  async kopHalDialog(k, sumber) {
+    const det = this.kopHalDeteksi(k), st = { atas: det.atas, bawah: det.bawah, samping: num(this.v('KOP_HAL_SAMPING', '18'), 18) }, src = k.toDataURL('image/jpeg', 0.8);
+    const geser = (key, l, mn, mx) => '<div class="tt-row"><label>' + l + '</label><input type="range" min="' + mn + '" max="' + mx + '" step="1" value="' + st[key] + '" data-kh="' + key + '"><span class="mono" id="kh-' + key + '">' + st[key] + ' mm</span></div>';
+    const m = Modal.buka({ title: 'Kop Satu Halaman Penuh', sub: sumber || '', icon: 'image', size: 'lg',
+      body: '<div class="kp-wrap"><div class="kp-hal"><div class="kp-in kh-in"><img src="' + src + '" alt="Halaman kop"><div class="kh-isi" id="kh-isi"></div></div></div><div class="kp-sisi">' +
+        '<div class="lbl">Area isi dokumen</div>' + geser('atas', 'Area kepala', 5, 150) + geser('bawah', 'Ruang bawah', 0, 100) + geser('samping', 'Margin kiri-kanan', 5, 40) +
+        '<div class="alert info" style="margin:10px 0 0;font-size:12.5px">' + ic('info') + '<div>Kotak biru = tempat isi dokumen. Area kepala &amp; ruang bawah dideteksi otomatis; geser bila perlu, lalu simpan. Gambar dipakai tepi ke tepi tanpa margin putih.</div></div></div></div>',
+      foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('save') + 'Simpan Kop Satu Halaman</button>',
+      acts: { ok: async (b, e, mm) => {
+        let url = '', q = 0.86, c = k; for (let i = 0; i < 6; i++) { url = c.toDataURL('image/jpeg', q); if (url.length * 0.75 <= 850 * 1024) break; if (q > 0.7) q -= 0.06; else { const c2 = document.createElement('canvas'); c2.width = Math.round(c.width * 0.85); c2.height = Math.round(c.height * 0.85); const g = c2.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c2.width, c2.height); g.drawImage(c, 0, 0, c2.width, c2.height); c = c2; } }
+        const r = await denganSibuk(b, 'Menyimpan…', () => api('aset.unggah', { jenis: 'KOPHAL', berkas64: url, atas: st.atas, bawah: st.bawah, samping: st.samping }));
+        if (!r.success) return;
+        ['KOP_MODE', 'KOP_HAL_ATAS', 'KOP_HAL_BAWAH', 'KOP_HAL_SAMPING'].forEach(x => delete this.st.nilai[x]);
+        toast('Kop satu halaman tersimpan dan dipakai pada dokumen yang menampilkan kop.'); mm.close(); this.render();
+      } } });
+    const segar = () => { const el = $('#kh-isi', m.el); if (el) Object.assign(el.style, { top: (st.atas / 297 * 100) + '%', bottom: (st.bawah / 297 * 100) + '%', left: (st.samping / 210 * 100) + '%', right: (st.samping / 210 * 100) + '%' }); };
+    m.el.addEventListener('input', (e) => { const i = e.target.closest('[data-kh]'); if (!i) return; st[i.dataset.kh] = num(i.value); $('#kh-' + i.dataset.kh, m.el).textContent = st[i.dataset.kh] + ' mm'; segar(); });
+    segar();
   },
   /** Potong kop dari halaman pertama PDF/gambar (hasil kop.dariDoc). */
   async kopPotong(data) {
@@ -1063,6 +1129,17 @@ defPage('pengaturan', {
         await this.kopSimpanGambar(await this.kopKeDataUrl(c), 0, b);
       } catch (e) { toast('Gambar tidak bisa dibaca.', 'err'); }
     },
+    async kopHalUnggah() {
+      const f = await pilihBerkas('image/png,image/jpeg,image/webp'); if (!f) return;
+      try { const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); }); await this.kopHalDialog(await this.kopHalKanvas({ url }), f.name); }
+      catch (e) { toast('Gambar tidak bisa dibaca.', 'err'); }
+    },
+    kopHalDoc() {
+      Modal.buka({ title: 'Ambil Kop Satu Halaman dari Google Docs', icon: 'filetext', body: '<div class="stack"><div class="field"><label>Tautan Google Docs / PDF / gambar di Drive</label><input class="input" id="kh-url" placeholder="https://docs.google.com/document/d/…/edit" autocomplete="off"><span class="help">Halaman 1 dokumen dipakai utuh (kepala, hiasan pinggir & bawah). Bagikan dokumen ke akun pemilik aplikasi (minimal Pelihat). Sebaiknya halaman 1 hanya berisi kop tanpa teks isi.</span></div></div>',
+        foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('download') + 'Muat Dokumen</button>',
+        acts: { ok: async (bb, e, m) => { const url = $('#kh-url', m.el).value.trim(); if (!url) return toast('Tempel tautan dokumen.', 'warn'); const r = await denganSibuk(bb, 'Memuat…', () => api('kop.dariDoc', { url })); if (!r.success) return; m.close();
+          try { await this.kopHalDialog(await this.kopHalKanvas(r.data), r.data.nama || ''); } catch (er) { console.error(er); toast('Dokumen tidak bisa ditampilkan: ' + er.message, 'err'); } } } });
+    },
     kopDoc() {
       Modal.buka({ title: 'Ambil Kop dari Google Docs', icon: 'filetext', body: '<div class="stack"><div class="field"><label>Tautan Google Docs / PDF / gambar di Drive</label><input class="input" id="kd-url" placeholder="https://docs.google.com/document/d/…/edit" autocomplete="off"><span class="help">Dokumen harus dapat dibuka oleh akun pemilik aplikasi. Halaman pertama dipakai sebagai sumber kop.</span></div></div>',
         foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('download') + 'Muat Dokumen</button>',
@@ -1155,6 +1232,7 @@ defPage('pengaturan', {
     kopUk(t) { const l = this.kopBarisKerja(), x = l[+t.dataset.i]; if (!x) return; x.ukuran = Math.max(5, Math.min(40, num(t.value, 10))); this.kopBarisSimpan(l); this.kopSegarkan(); },
     kopWarna(t) { const l = this.kopBarisKerja(), x = l[+t.dataset.i]; if (!x) return; x.warna = t.value; this.kopBarisSimpan(l); this.kopSegarkan(); },
     kopTinggi(t) { this.setNilai('KOP_TINGGI', String(Math.round(num(t.value, 30)))); this.render(); },
+    kopHal(t) { this.setNilai(t.dataset.k, String(Math.round(num(t.value, 20)))); this.render(); },
     kopMm(t) { this.setNilai('KOP_LOGO_MM', String(Math.round(num(t.value, 22)))); this.render(); },
     async kopDok(t) {
       const j = t.dataset.v, nilai = Object.assign({}, (Dom.setJson('TATA_CETAK', {}) || {})[j] || {}, { kop: t.checked });

@@ -14,7 +14,7 @@ const MENU = [
   { id: 'kalender', label: 'Kalender Akademik', icon: 'cal' },
   { grp: 'Proses' },
   { id: 'realisasi', label: 'Realisasi Kurikulum', icon: 'listcheck' },
-  { id: 'jadwal', label: 'Generate Jadwal', icon: 'calplus', sub: [{ r: 'jadwal/reguler', label: 'Kelas Reguler' }, { r: 'jadwal/hybrid', label: 'Kelas Hybrid' }] },
+  { id: 'jadwal', label: 'Generate Jadwal', icon: 'calplus', sub: [{ r: 'jadwal/reguler', label: 'Kelas Reguler' }, { r: 'jadwal/hybrid', label: 'Kelas Hybrid' }, { r: 'jadwal/smt7', label: 'Semester 7 Reguler' }] },
   { id: 'ujian', label: 'Generate Ujian', icon: 'clipboard' },
   { id: 'lampau', label: 'Semester Lampau', icon: 'history', admin: true },
   { grp: 'Cetak' },

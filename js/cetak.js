@@ -11,7 +11,16 @@ const Cetak = {
   kode(prefix) { return (prefix || 'DOK') + '-' + uid(10); },
   logo() { const l = DB.raw.Aset && DB.raw.Aset.logo; return l ? '<img src="' + l + '" alt="Logo">' : LOGO_SVG; },
   qr(kode) { return '<img class="qr" data-qr="' + attr(Dom.urlVerif(kode)) + '" alt="QR verifikasi">'; },
-  halaman(isi, land, kelas, o) { o = o || {}; return '<div class="a4 ' + (land ? 'land ' : '') + (kelas || '') + '" data-fs="' + (o.fs || 11) + '" data-min="' + (o.min || 6) + '"><div class="a4-in">' + isi + '</div>' + (o.luar || '') + (o.draf ? '<div class="draf-mark">DRAF</div>' : '') + '</div>'; },
+  halaman(isi, land, kelas, o) { o = o || {};
+    /* (v1.9) kop satu halaman penuh: gambar kop menjadi latar tepi-ke-tepi, isi dokumen di antara kepala & hiasan bawah */
+    let latar = '', gaya = '';
+    const mk = /<i class="kop-hal" data-a="([\d.]+)" data-b="([\d.]+)" data-s="([\d.]+)"><\/i>/.exec(isi), src = mk && (DB.raw.Aset || {}).kophal;
+    if (src) {
+      const a = +mk[1], b = +mk[2], sm = +mk[3];
+      if (land) { latar = '<div class="kop-latar land" style="background-image:url(&quot;' + src + '&quot;)"></div>'; gaya = ' style="inset:' + (a * 297 / 210).toFixed(1) + 'mm ' + sm + 'mm 9mm"'; }
+      else { latar = '<img class="kop-latar" src="' + src + '" alt="">'; gaya = ' style="inset:' + a + 'mm ' + sm + 'mm ' + b + 'mm"'; }
+    }
+    return '<div class="a4 ' + (land ? 'land ' : '') + (kelas || '') + (src ? ' kop-penuh' : '') + '" data-fs="' + (o.fs || 11) + '" data-min="' + (o.min || 6) + '">' + latar + '<div class="a4-in"' + gaya + '>' + isi + '</div>' + (o.luar || '') + (o.draf ? '<div class="draf-mark">DRAF</div>' : '') + '</div>'; },
   async isiQr(root) {
     const imgs = $$('img[data-qr]', root).filter(i => !i.getAttribute('src'));
     if (!imgs.length) return;
@@ -168,7 +177,7 @@ const Cetak = {
 const Tata = {
   SPEC: {
     DAFTAR_HADIR: { judul: 'Daftar Hadir', kolom: [['no', 'No', 7], ['nama', 'Nama Lengkap', 43], ['ttd', 'Tanda Tangan', 50]],
-      opsi: [['kop', 'Tampilkan kop surat', 'cek', false], ['isi', 'Baris mengisi penuh halaman', 'cek', true], ['baris', 'Tinggi baris minimum', 'angka', 1.9, 1.2, 4, 0.1, '× huruf'], ['kapital', 'Nama huruf kapital', 'cek', true], ['kosong', 'Baris kosong tambahan', 'angka', 4, 0, 10, 1, 'baris'], ['catatan', 'Catatan pelaksanaan acara', 'cek', true], ['kaki', 'QR verifikasi & penanggung jawab', 'cek', true]] },
+      opsi: [['kop', 'Tampilkan kop surat', 'cek', false], ['isi', 'Baris mengisi penuh halaman', 'cek', true], ['baris', 'Tinggi baris minimum', 'angka', 1.9, 1.2, 4, 0.1, '× huruf'], ['kapital', 'Nama huruf kapital', 'cek', true], ['kosong', 'Baris kosong tambahan', 'angka', 4, 0, 10, 1, 'baris'], ['catatan', 'Catatan pelaksanaan acara', 'cek', true], ['kaki', 'Tanda tangan penanggung jawab', 'cek', true], ['qr', 'QR verifikasi', 'cek', false]] },
     ABSENSI: { judul: 'Absensi Mahasiswa', kolom: [['no', 'No', 4], ['nama', 'Nama Mahasiswa', 28], ['ket', 'Ket (L/P)', 4], ['pertemuan', 'Semua kolom pertemuan', 64]],
       opsi: [['kop', 'Tampilkan kop surat', 'cek', false], ['baris', 'Tinggi baris', 'angka', 1.75, 1.2, 4, 0.05, '× huruf'], ['kosong', 'Baris kosong tambahan', 'angka', 4, 0, 10, 1, 'baris']] },
     PENERIMA_KITAB: { judul: 'Penerima Kitab', kolom: [['no', 'No', 5], ['nama', 'Nama Mahasiswa', 30], ['kitab', 'Semua kolom kitab', 65]],
@@ -239,13 +248,15 @@ const Doc = {
     if (Array.isArray(js) && js.some(b => b && String(b.teks || '').trim())) return js.filter(b => b && String(b.teks || '').trim());
     return this.kopBawaan();
   },
-  kopCfg() { return { mode: Dom.set('KOP_MODE', 'bawaan'), baris: this.kopBaris(), garis: Dom.set('KOP_GARIS', 'ganda'), logo: Dom.set('KOP_LOGO', 'kiri'), rata: Dom.set('KOP_RATA', 'tengah'), mm: num(Dom.set('KOP_LOGO_MM', '22'), 22), tinggi: num(Dom.set('KOP_TINGGI', '30'), 30) }; },
+  kopCfg() { return { mode: Dom.set('KOP_MODE', 'bawaan'), baris: this.kopBaris(), garis: Dom.set('KOP_GARIS', 'ganda'), logo: Dom.set('KOP_LOGO', 'kiri'), rata: Dom.set('KOP_RATA', 'tengah'), mm: num(Dom.set('KOP_LOGO_MM', '22'), 22), tinggi: num(Dom.set('KOP_TINGGI', '30'), 30),
+    halAtas: num(Dom.set('KOP_HAL_ATAS', '42'), 42), halBawah: num(Dom.set('KOP_HAL_BAWAH', '22'), 22), halSamping: num(Dom.set('KOP_HAL_SAMPING', '18'), 18) }; },
   kop(tata, opsi) { if (tata && tata.kop === false) return ''; return this.kopDari(this.kopCfg(), opsi); },
   /** c: {mode, baris, garis, logo, rata, mm, tinggi} — dipakai juga oleh pratinjau di Pengaturan. */
   kopDari(c, opsi) {
     opsi = opsi || {};
     const aset = (DB.raw.Aset || {});
     if (c.mode === 'gambar' && aset.kop) return '<div class="kopx gb"><img src="' + aset.kop + '" alt="Kop surat" style="max-height:' + num(c.tinggi, 30) + 'mm"></div>';
+    if (c.mode === 'halaman' && aset.kophal) return '<i class="kop-hal" data-a="' + Math.max(5, Math.min(150, num(c.halAtas, 42))) + '" data-b="' + Math.max(0, Math.min(100, num(c.halBawah, 22))) + '" data-s="' + Math.max(5, Math.min(40, num(c.halSamping, 18))) + '"></i>';
     const pos = c.logo || 'kiri', rata = c.rata || 'tengah', mm = Math.max(10, Math.min(40, num(c.mm, 22)));
     const lg = (img) => '<div class="lg" style="width:' + mm + 'mm;height:' + mm + 'mm">' + img + '</div>', kosong = '<div style="width:' + mm + 'mm;flex:none"></div>';
     const logo2 = aset.logo2 ? '<img src="' + aset.logo2 + '" alt="Logo">' : Cetak.logo();
@@ -331,7 +342,7 @@ const Doc = {
     const isi = (h, s) => (peta.get(rb.key + '#' + h + '|' + s) || []).map(u => this.mkSel(u)).join('<hr style="border:0;border-top:1px dashed #F6C898;margin:.25em 0">');
     const smt = Dom.semMhs(rb.angkatan, perKey);
     const html = this.bandJadwal(kode) + this.headJadwal('JADWAL PERKULIAHAN', 'Program Sarjana (S1) · ' + Dom.prodiNama(rb.prodi)) +
-      this.infoBox([['PROGRAM STUDI', Dom.prodiNama(rb.prodi)], ['KELAS', rb.kelas], ['SEMESTER', 'SEMESTER ' + smt], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
+      this.infoBox([['PROGRAM STUDI', Dom.prodiNama(rb.prodi)], ['KELAS', rb.kelas], ['SEMESTER', 'SEMESTER ' + smt + (rb.pola === 'Smt7' ? ' (JUNI – AGUSTUS)' : '')], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
       '<div class="grow' + (t.penuh ? ' penuh' : '') + '">' + this.tabelPola(rb.pola, isi, false, t) + '</div>' + this.footJadwal(kode, t);
     return { judul: Dom.rombelLabel(rb.prodi, rb.angkatan, rb.kelas, perKey), nama: 'Jadwal ' + rb.prodi + ' Smt ' + smt + ' ' + rb.kelas + ' — ' + Dom.perLabel(perKey).replace('/', '-'),
       halaman: [Cetak.halaman(html, land, 'jd', { fs: num(t.huruf, 13), min: 6 })], dok: { kode, jenis: 'JADWAL_KELAS', judul: 'Jadwal Perkuliahan ' + Dom.rombelLabel(rb.prodi, rb.angkatan, rb.kelas, perKey, true), ringkasan: { rombel: rb.key, rombel_label: Dom.rombelLabel(rb.prodi, rb.angkatan, rb.kelas, perKey, true), prodi: Dom.prodiNama(rb.prodi), kelas: rb.kelas, semester: smt } } };
@@ -340,13 +351,13 @@ const Doc = {
   jadwalDosen(dosenId, perKey, ctx) {
     const d = DB.get('Dosen', 'ID', dosenId) || {}, um = Dom.unitMap(perKey), kode = ctx.kode || Cetak.kode('JDW'), t = this.tata('JADWAL', ctx);
     const entri = Dom.jadwal(perKey).filter(j => j.Posisi === 'GRID' && (um.get(j.RealisasiID) || { dosen: [] }).dosen.includes(dosenId));
-    const pola = ['Reguler', 'Hybrid'].filter(p => entri.some(j => j.Pola === p));
+    const pola = ['Reguler', 'Hybrid', 'Smt7'].filter(p => entri.some(j => j.Pola === p));
     const halaman = pola.map(p => {
       const peta = this.petaIsi(entri.filter(j => j.Pola === p), um, () => 'D');
       const isi = (h, s) => (peta.get('D#' + h + '|' + s) || []).map(u => this.mkSel(u, 'dosen')).join('<hr style="border:0;border-top:1px dashed #F6C898;margin:.25em 0">');
       const land = ctx.orient === 'landscape' || (ctx.orient === 'auto' && p !== 'Hybrid');
-      const html = this.bandJadwal(kode) + this.headJadwal('JADWAL PERKULIAHAN', 'Jadwal Mengajar Dosen · Pola ' + p) +
-        this.infoBox([['NAMA DOSEN', d.Nama || ''], ['NIDN', d.NIDN || '-'], ['POLA JAM', p === 'Hybrid' ? 'HYBRID (JUMAT & SABTU)' : 'REGULER (SENIN – JUMAT)'], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
+      const html = this.bandJadwal(kode) + this.headJadwal('JADWAL PERKULIAHAN', 'Jadwal Mengajar Dosen · ' + (p === 'Smt7' ? 'Semester 7 Reguler (Juni – Agustus)' : 'Pola ' + p)) +
+        this.infoBox([['NAMA DOSEN', d.Nama || ''], ['NIDN', d.NIDN || '-'], ['POLA JAM', p === 'Hybrid' ? 'HYBRID (JUMAT & SABTU)' : p === 'Smt7' ? 'SEMESTER 7 (JUNI – AGUSTUS)' : 'REGULER (SENIN – JUMAT)'], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
         '<div class="grow' + (t.penuh ? ' penuh' : '') + '">' + this.tabelPola(p, isi, false, t) + '</div>' + this.footJadwal(kode, t);
       return Cetak.halaman(html, land, 'jd', { fs: num(t.huruf, 13), min: 6 });
     });
@@ -376,9 +387,9 @@ const Doc = {
     }
     const lembar = t && kelompok.length ? kelompok.map(x => x.l) : [rombel];
     const halaman = lembar.map((l, i) => {
-      const prodiL = [...new Set(l.map(rb => rb.prodi))], sub = 'Seluruh Jadwal · Pola ' + pola + (pola === 'Hybrid' ? ' (Jumat & Sabtu)' : ' (Senin – Jumat)') + (lembar.length > 1 ? ' · lembar ' + (i + 1) + '/' + lembar.length + ' · ' + prodiL.join(', ') : '');
+      const prodiL = [...new Set(l.map(rb => rb.prodi))], sub = 'Seluruh Jadwal · ' + (pola === 'Smt7' ? 'Semester 7 Reguler (Juni – Agustus)' : 'Pola ' + pola + (pola === 'Hybrid' ? ' (Jumat & Sabtu)' : ' (Senin – Jumat)')) + (lembar.length > 1 ? ' · lembar ' + (i + 1) + '/' + lembar.length + ' · ' + prodiL.join(', ') : '');
       const html = this.bandJadwal(kode) + this.headJadwal(judul, sub) +
-        this.infoBox([['POLA JAM', pola.toUpperCase()], ['JUMLAH KELAS', (lembar.length > 1 ? l.length + ' dari ' : '') + rombel.length + ' kelas'], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
+        this.infoBox([['POLA JAM', pola === 'Smt7' ? 'SEMESTER 7' : pola.toUpperCase()], ['JUMLAH KELAS', (lembar.length > 1 ? l.length + ' dari ' : '') + rombel.length + ' kelas'], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
         '<div class="grow' + (t && t.penuh ? ' penuh' : '') + '"><table class="g">' + head + '<tbody>' + (l.map(baris).join('') || '<tr><td colspan="' + (slots.length + 1) + '" class="kosong">Belum ada jadwal tersimpan untuk pola ini.</td></tr>') + '</tbody></table></div>' + this.footJadwal(kode, t);
       return Cetak.halaman(html, ctx.orient !== 'portrait', 'jd all', { fs: t ? Math.min(12, num(t.huruf, 13) - 1) : 10, min: 5.2 });
     });
@@ -450,8 +461,9 @@ const Doc = {
      tiap kotak setinggi dua baris nama. */
   daftarHadir(rb, perKey, f, ctx) {
     const t = this.tata('DAFTAR_HADIR', ctx), dosenMode = f.peserta === 'dosen', kode = (ctx && ctx.kode) || Cetak.kode('DH');
+    /* (v1.9) mahasiswa lulus / angkatan diarsipkan ikut bila dipilih di halaman Cetak Daftar Hadir */
     const peserta = dosenMode ? (f.dosenIds || []).map(id => DB.get('Dosen', 'ID', id)).filter(Boolean).map(d => ({ Nama: d.Nama }))
-      : Dom.mhsRombel(rb.prodi, rb.angkatan, rb.kelas, f.jk || '');
+      : this.pesertaDH(rb, f);
     const land = f.orient === 'landscape', smt = dosenMode ? '' : Dom.semMhs(rb.angkatan, perKey);
     let total = peserta.length + this.kosongkan(t.kosong); if (total % 2) total++;
     if (!total) total = 2;
@@ -462,21 +474,29 @@ const Doc = {
     const jkTeks = f.jk === 'L' ? ' (Laki-laki)' : f.jk === 'P' ? ' (Perempuan)' : '';
     const w = this.lebar(t, ['no', 'nama', 'ttd']), wLbl = (Tata.persen(t, 'no') + Tata.persen(t, 'nama')).toFixed(3) + '%';
     const info = [['Hari / Tanggal', fmtHariTgl(f.tanggal) || '……………………'], ['Program', f.program || (dosenMode ? '……………………' : rb.kelas)]]
-      .concat(dosenMode ? (f.unit ? [['Unit / Bagian', f.unit]] : []) : [['Prodi / Kelas / Semester', Dom.prodiNama(rb.prodi) + ' / Kelas ' + rb.kelas + ' / Semester ' + smt]])
+      .concat(dosenMode ? (f.unit ? [['Unit / Bagian', f.unit]] : []) : rb.arsip || smt > 14 ? [['Prodi / Kelas / Angkatan', Dom.prodiNama(rb.prodi) + ' / Kelas ' + rb.kelas + ' / Angkatan ' + rb.angkatan]] : [['Prodi / Kelas / Semester', Dom.prodiNama(rb.prodi) + ' / Kelas ' + rb.kelas + ' / Semester ' + smt]])
       .concat([['Lokasi / Ruang', f.lokasi || '-'], ['Jumlah Peserta', peserta.length + (dosenMode ? ' dosen' : ' mahasiswa') + jkTeks]]);
     const html = this.kop(t) +
       '<div class="ttl"><h1>LEMBAR DAFTAR HADIR ' + (dosenMode ? 'DOSEN' : 'MAHASISWA') + ' &amp; KEGIATAN AKADEMIK</h1><h2>' + esc(this.kampus().toUpperCase()) + '</h2>' + (f.judul ? '<div class="keg">' + esc(f.judul) + '</div>' : '') + '</div>' +
       '<table class="inf"><colgroup><col style="width:' + wLbl + '"><col></colgroup>' + info.map(x => '<tr><td class="l">' + esc(x[0]) + '</td><td>: ' + esc(x[1]) + '</td></tr>').join('') + '</table>' +
       '<div class="grow"><table class="t" style="--rh:' + num(t.baris, 1.9) + 'em' + (t.isi ? ';height:100%' : '') + '"><colgroup><col style="width:' + w('no') + '"><col style="width:' + w('nama') + '"><col style="width:' + w('ttd', 2) + '"><col style="width:' + w('ttd', 2) + '"></colgroup>' +
       '<thead><tr><th>NO</th><th>NAMA LENGKAP</th><th colspan="2">TANDA TANGAN</th></tr></thead><tbody>' + baris + '</tbody></table></div>' +
-      (t.catatan ? '<div class="cat"><h4>CATATAN PELAKSANAAN ACARA</h4><div>Total ' + (dosenMode ? 'Dosen' : 'Mahasiswa') + ' Hadir : …………… Orang</div><div>Waktu Sesi Dimulai : …………… WIB</div><div>Total ' + (dosenMode ? 'Dosen' : 'Mahasiswa') + ' Absen/Izin : …………… Orang</div><div>Waktu Sesi Berakhir : …………… WIB</div></div>' : '') +
-      (t.kaki ? '<div class="ft">' + this.vbox(kode, 'Lembar presensi resmi') + '<div class="ttd">' + esc(Dom.set('ST_TEMPAT', 'Bogor')) + ', ' + esc(fmtTgl(f.tanggal) || '……………') + '<br>Panitia / Penanggung Jawab,<div class="sp"></div>(……………………………)</div></div>' : '');
+      /* (v1.9) catatan & tanda tangan penanggung jawab sejajar di kaki halaman; QR verifikasi opsional (bawaan mati) */
+      ((t.catatan || t.kaki) ? '<div class="bawah' + (t.catatan ? '' : ' tanpa-cat') + '">' + (t.catatan ? '<div class="cat"><h4>CATATAN PELAKSANAAN ACARA</h4><div>Total ' + (dosenMode ? 'Dosen' : 'Mahasiswa') + ' Hadir : …………… Orang</div><div>Waktu Sesi Dimulai : …………… WIB</div><div>Total ' + (dosenMode ? 'Dosen' : 'Mahasiswa') + ' Absen/Izin : …………… Orang</div><div>Waktu Sesi Berakhir : …………… WIB</div></div>' : '') +
+        (t.kaki ? '<div class="ttd">' + esc(Dom.set('ST_TEMPAT', 'Bogor')) + ', ' + esc(fmtTgl(f.tanggal) || '……………') + '<br>Panitia / Penanggung Jawab,<div class="sp"></div>(……………………………)</div>' : '') + '</div>' : '') +
+      (t.qr ? '<div class="ft">' + this.vbox(kode, 'Lembar presensi resmi') + '</div>' : '');
     const label = dosenMode ? 'Dosen' + (f.unit ? ' ' + f.unit : '') : Dom.rombelLabel(rb.prodi, rb.angkatan, rb.kelas, perKey);
     return { judul: label, nama: 'Daftar Hadir ' + (dosenMode ? 'Dosen' : rb.prodi + ' Smt ' + smt + ' ' + rb.kelas) + ' — ' + (f.judul || 'Kegiatan').slice(0, 50),
       halaman: [Cetak.halaman(html, land, 'dh', { fs: 11, min: 5.5 })], dok: { kode, jenis: 'DAFTAR_HADIR', judul: 'Daftar Hadir: ' + (f.judul || 'Kegiatan') + ' — ' + label,
         ringkasan: dosenMode ? { kegiatan: f.judul, tanggal: f.tanggal, peserta: 'Dosen', jumlah: peserta.length } : { kegiatan: f.judul, tanggal: f.tanggal, prodi: Dom.prodiNama(rb.prodi), kelas: rb.kelas, semester: smt, jumlah: peserta.length } } };
   },
 
+  pesertaDH(rb, f) {
+    const akt = rb.arsip ? [] : Dom.mhsRombel(rb.prodi, rb.angkatan, rb.kelas, f.jk || '');
+    if (!f.sertakanArsip && !rb.arsip) return akt;
+    const nim = new Set(akt.map(m => m.NIM)), tam = MhsArsip.mhsRombel(rb.prodi, rb.angkatan, rb.kelas, f.jk || '').filter(m => !nim.has(m.NIM));
+    return akt.concat(tam).sort((a, b) => norm(a.Nama).localeCompare(norm(b.Nama)));
+  },
   /* ---------- Absensi Penerima Kitab (kepala biru tua, Arab RTL) ---------- */
   kitab(rb, perKey, f, ctx) {
     const t = this.tata('PENERIMA_KITAB', ctx), mhs = Dom.mhsRombel(rb.prodi, rb.angkatan, rb.kelas, ''), kitab = f.kitab || [], kode = (ctx && ctx.kode) || Cetak.kode('KTB');

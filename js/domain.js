@@ -53,9 +53,13 @@ const Dom = {
   /* ---------- pola jam & slot ---------- */
   hariReg() { return this.set('REGULER_HARI', 'Senin,Selasa,Rabu,Kamis,Jumat').split(',').map(x => x.trim()).filter(Boolean); },
   menit(hhmm) { const p = String(hhmm || '0.0').replace(':', '.').split('.'); return (+p[0]) * 60 + (+(p[1] || 0)); },
+  /** (v1.9) Pola 'Smt7' = Semester 7 Reguler (Juni–Agustus): jam sesi & ketersediaan dosen mengikuti pola Reguler. */
+  polaJam(pola) { return pola === 'Smt7' ? 'Reguler' : pola; },
+  polaLabel(pola) { return pola === 'Smt7' ? 'Semester 7 Reguler' : pola; },
+  smt7Cfg(perKey) { const c = (this.setJson('SMT7_KHUSUS', {}) || {})[perKey]; return c && Array.isArray(c.kelas) && c.kelas.length ? c : null; },
   slots(pola) {
     return this.memo('slots_' + pola, () => {
-      const hariReg = this.hariReg(), js = DB.rows('JamSesi').filter(j => j.Pola === pola), khusus = {}, out = [];
+      const hariReg = this.hariReg(), src = this.polaJam(pola), js = DB.rows('JamSesi').filter(j => j.Pola === src), khusus = {}, out = [];
       js.forEach(j => { if (j.Hari !== 'Senin-Jumat' && j.Hari !== '*') khusus[j.Hari] = true; });
       js.forEach(j => {
         const hari = (j.Hari === 'Senin-Jumat' || j.Hari === '*') ? hariReg.filter(h => !khusus[h]) : [j.Hari];
@@ -78,19 +82,20 @@ const Dom = {
   /* ---------- dosen ---------- */
   dosen() { return this.memo('dsn', () => DB.rows('Dosen').slice().sort(by(d => norm(d.Nama)))); },
   dosenNama(id) { const d = DB.get('Dosen', 'ID', id); return d ? d.Nama : ''; },
-  sedia(d, pola) { return this.memo('sedia_' + (d && d.ID) + '_' + pola, () => { try { return new Set(JSON.parse((d && d['Sedia' + pola]) || '[]')); } catch (e) { return new Set(); } }); },
+  sedia(d, pola) { pola = this.polaJam(pola); return this.memo('sedia_' + (d && d.ID) + '_' + pola, () => { try { return new Set(JSON.parse((d && d['Sedia' + pola]) || '[]')); } catch (e) { return new Set(); } }); },
   dosenPola(pola) { return this.dosen().filter(d => this.sedia(d, pola).size > 0); },
   warnaDosen(id) { if (!id) return '#94A3B8'; let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; const list = this.dosen(); const i = list.findIndex(d => d.ID === id); return PALET_DOSEN[(i >= 0 ? i : h) % PALET_DOSEN.length]; },
 
   /* ---------- unit realisasi (MK × rombel) ---------- */
   units(perKey) {
     return this.memo('units_' + perKey, () => {
-      const out = [];
+      const out = [], s7 = this.smt7Cfg(perKey);
       (Lampau.rows(perKey) || DB.rows('Realisasi')).forEach(r => {
         if (r.TA + ' ' + r.Semester !== perKey) return;
         const k = DB.get('Kurikulum', 'ID', r.KurikulumID); if (!k) return;
-        const pola = this.kelasPola(k.Kelas); if (!pola || pola === 'Tidak dijadwalkan') return;
+        let pola = this.kelasPola(k.Kelas); if (!pola || pola === 'Tidak dijadwalkan') return;
         const sks = Math.max(1, num(k.SKS, 2)), smt = this.semMhs(k.Angkatan, perKey);
+        if (pola === 'Reguler' && s7 && smt === 7 && s7.kelas.includes(k.Kelas)) pola = 'Smt7';
         out.push({ id: r.ID, r, kur: k, pola, prodi: k.Prodi, angkatan: k.Angkatan, kelas: k.Kelas, smt, rombel: k.Prodi + '|' + k.Angkatan + '|' + k.Kelas,
           sks, bagian: Math.max(1, Math.ceil(sks / 2)), aturan: r.AturanSKS === 'BEDA' ? 'BEDA' : 'BERTURUT', dosen: [r.Dosen1, r.Dosen2].filter(Boolean), tahfidz: k.Tahfidz === 'YA', gabung: r.Gabung || '' });
       });
@@ -157,6 +162,21 @@ const Dom = {
     });
   },
 
+  /* ---------- (v1.9) batasan jadwal per prodi/kelas ---------- */
+  batas() { return this.memo('batas', () => { const l = this.setJson('BATAS_JADWAL', []); return Array.isArray(l) ? l : []; }); },
+  batasCocok(prodi, kelas, pola) { const pj = this.polaJam(pola); return this.batas().filter(a => a && a.aktif !== false && Array.isArray(a.slot) && a.slot.length && (!a.pola || a.pola === pj) && (!(a.prodi || []).length || a.prodi.includes(prodi)) && (!(a.kelas || []).length || a.kelas.includes(kelas))); },
+  /** Alasan slot dilarang untuk prodi·kelas ('' = boleh). */
+  batasAlasan(prodi, kelas, pola, hari, sesi) {
+    for (const a of this.batasCocok(prodi, kelas, pola)) {
+      const kena = a.slot.includes('*|' + sesi) || a.slot.includes(hari + '|' + sesi);
+      if (a.jenis === 'hanya' && !kena) return a.ket || 'Hanya boleh di ' + this.batasTeksSlot(a.slot);
+      if (a.jenis === 'larang' && kena) return a.ket || 'Dilarang di ' + this.batasTeksSlot(a.slot);
+    }
+    return '';
+  },
+  batasTeksSlot(slot) { const sm = slot.filter(x => x.startsWith('*|')).map(x => x.split('|')[1]), kh = slot.filter(x => !x.startsWith('*|')).map(x => x.replace('|', ' sesi '));
+    return [sm.length ? 'sesi ' + sm.sort((a, b) => a - b).join(', ') : '', kh.join(', ')].filter(Boolean).join(' · '); },
+
   /* ---------- bentrok (dipakai Generate Jadwal & Ujian) ---------- */
   /** entri: [{uid, hari, sesi}] → Map uid#hari|sesi → [masalah] */
   periksa(entri, perKey, polaSaatIni, ujian) {
@@ -165,6 +185,7 @@ const Dom = {
       const u = um.get(e.uid); if (!u) return;
       const s = (ujian ? this.ujianSlots(e.pola || u.pola) : this.slots(e.pola || u.pola)).find(x => x.hari === e.hari && String(x.sesi) === String(e.sesi)); if (!s) return;
       u.dosen.forEach(ds => { const k = ds + '|' + s.hari; if (!sibuk.has(k)) sibuk.set(k, []); sibuk.get(k).push({ e, u, s }); });
+      if (!ujian && (e.pola || u.pola) === polaSaatIni) { const ba = this.batasAlasan(u.prodi, u.kelas, u.pola, s.hari, s.sesi); if (ba) tambah(e.uid + '#' + e.hari + '|' + e.sesi, 'Di luar batasan jadwal: ' + ba); }
       if (!ujian && (e.pola || u.pola) === polaSaatIni && u.dosen.length) {
         const d = DB.get('Dosen', 'ID', u.dosen[0]);
         u.dosen.forEach(ds => { const dd = DB.get('Dosen', 'ID', ds); if (dd && !this.sedia(dd, u.pola).has(s.key)) tambah(e.uid + '#' + e.hari + '|' + e.sesi, this.namaPendek(dd.Nama) + ' tidak menandai tersedia di slot ini'); });
@@ -177,6 +198,7 @@ const Dom = {
         const a = list[i], b = list[j];
         if (!(a.s.m0 < b.s.m1 && b.s.m0 < a.s.m1)) continue;
         if (a.u.id === b.u.id) continue;
+        if (((a.e.pola || a.u.pola) === 'Smt7') !== ((b.e.pola || b.u.pola) === 'Smt7')) continue;   /* (v1.9) Semester 7 (Juni–Agustus) terpisah penuh */
         if (a.u.gabung && a.u.gabung === b.u.gabung) continue;
         if (a.u.tahfidz && b.u.tahfidz) continue;
         bentrok++;
@@ -211,3 +233,20 @@ const Lampau = {
 };
 const _onDataAsli = App.onData;
 App.onData = function (ch) { Dom.reset(); return _onDataAsli.call(App, ch); };
+
+/* (v1.9) Mahasiswa lulus / angkatan diarsipkan — dimuat sekali bila diminta (Cetak Daftar Hadir), tidak disimpan lokal. */
+const MhsArsip = {
+  data: null, _p: null,
+  ambil(paksa) {
+    if (this.data && !paksa) return Promise.resolve(this.data);
+    if (this._p) return this._p;
+    this._p = api('mahasiswa.arsip', {}, { silent: true }).then(r => { this._p = null; if (r && r.success) this.data = r.data.r.map(x => Object.fromEntries(r.data.h.map((h, i) => [h, x[i]]))); else if (r) toast(r.message, 'err'); return this.data; }).catch(() => { this._p = null; return null; });
+    return this._p;
+  },
+  mhsRombel(prodi, angkatan, kelas, jk) { return (this.data || []).filter(m => m.Prodi === prodi && m.Angkatan === String(angkatan) && m.Kelas === kelas && (!jk || m.JK === jk)); },
+  rombel(perKey) {
+    const m = new Map();
+    (this.data || []).forEach(x => { const k = x.Prodi + '|' + x.Angkatan + '|' + x.Kelas; if (!m.has(k)) m.set(k, { key: k, prodi: x.Prodi, angkatan: x.Angkatan, kelas: x.Kelas, smt: Dom.semMhs(x.Angkatan, perKey), pola: Dom.kelasPola(x.Kelas), L: 0, P: 0, n: 0, arsip: true }); const r = m.get(k); r.n++; if (x.JK === 'L') r.L++; else if (x.JK === 'P') r.P++; });
+    return [...m.values()];
+  }
+};

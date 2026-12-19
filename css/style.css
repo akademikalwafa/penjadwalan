@@ -754,3 +754,25 @@ body.ada-sb #main { padding-bottom: 110px; }
   .savebar .sb-pj { display: none; }
 }
 @media (max-width: 420px) { .savebar .sb-tx small { display: none; } .savebar > .ic { display: none; } }
+/* v1.9 · batasan jadwal, hari merah ujian, Semester 7, kop satu halaman */
+.sg td.cell.sg-blok { background: repeating-linear-gradient(135deg, var(--surface-2), var(--surface-2) 6px, var(--surface-3) 6px, var(--surface-3) 12px); }
+.sg td.cell.sg-blok .sg-empty { color: var(--text-3, #94A3B8); display: flex; align-items: center; justify-content: center; gap: 4px; }
+.sg td.cell.sg-blok.drop-bad { outline: 2px solid var(--err); outline-offset: -2px; }
+.sg th.hr-merah { background: #DC2626 !important; color: #fff !important; }
+.sg th.hr-merah small { color: #FEE2E2 !important; }
+.sg td.cell.hr-merah { background-color: color-mix(in srgb, #DC2626 9%, var(--surface)); }
+.uj-merah { margin-left: 8px; }
+.uj-merah .chip.merah.on { background: #DC2626; border-color: #DC2626; color: #fff; }
+.bt-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.bt-row.mati { opacity: .55; }
+.bt-row .bt-tx { flex: 1; min-width: 0; font-size: 13.5px; }
+.bt-grid td, .bt-grid th { padding: 6px 10px; }
+.bt-grid input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--primary); }
+.bt-grid tr.bt-semua td { background: var(--surface-2); }
+.s7-info .btn { flex: none; }
+.kop-kertas.hal { position: relative; height: 297mm; overflow: hidden; }
+.kop-kertas.hal .kop-latar { position: absolute; inset: 0; width: 100%; height: 100%; }
+.kop-kertas.hal .kop-hal-isi { position: absolute; }
+.kh-in { position: relative; }
+.kh-isi { position: absolute; border: 2px dashed #2563EB; background: rgba(37, 99, 235, .08); border-radius: 4px; pointer-events: none; }
+.kp-hal .kh-in { width: min(100%, calc(60vh * 210 / 297)); margin: 0 auto; }

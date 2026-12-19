@@ -39,12 +39,12 @@ defPage('cetak-jadwal', {
     return this.kartuMahad(per, all) + '<div class="grid2" style="grid-template-columns:minmax(0,1fr)"><div class="card"><div class="card-h"><h3>' + ic('filter') + 'Parameter Cetak</h3><span class="sp"></span><button class="link-btn" data-a="reset">Reset</button></div><div class="card-b"><div class="fgrid">' +
       '<div class="field"><label>Program Studi</label><select class="input" data-ch="prodi"><option value="">Semua Prodi</option>' + opsi(Dom.prodi().map(p => ({ v: p.Kode, l: p.Nama })), s.prodi) + '</select></div>' +
       '<div class="field"><label>Semester</label><select class="input" data-ch="smt"><option value="">Semua Semester</option>' + opsi([...new Set(all.map(r => r.smt))].sort((a, b) => a - b).map(x => ({ v: String(x), l: 'Semester ' + x })), s.smt) + '</select></div>' +
-      '<div class="field"><label>Pola Jam</label><select class="input" data-ch="pola">' + opsi([{ v: '', l: 'Semua Pola' }, { v: 'Reguler', l: 'Reguler (termasuk Ma\'had Aly)' }, { v: 'Hybrid', l: 'Hybrid' }], s.pola) + '</select></div></div>' +
+      '<div class="field"><label>Pola Jam</label><select class="input" data-ch="pola">' + opsi([{ v: '', l: 'Semua Pola' }, { v: 'Reguler', l: 'Reguler (termasuk Ma\'had Aly)' }, { v: 'Hybrid', l: 'Hybrid' }].concat(all.some(r => r.pola === 'Smt7') ? [{ v: 'Smt7', l: 'Semester 7 Reguler (Juni–Agustus)' }] : []), s.pola) + '</select></div></div>' +
       '<div class="row" style="margin-top:12px"><label class="chk"><input type="checkbox" data-ch="semua" ' + (list.length && nPilih === list.length ? 'checked' : '') + '> <b>Pilih Semua Kelas</b></label><span class="faint">' + nPilih + ' dari ' + list.length + ' kelas dipilih</span><span class="sp"></span>' +
       '<button class="btn" data-a="excelKelas" ' + (nPilih ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-primary" data-a="cetakKelas" ' + (nPilih ? '' : 'disabled') + '>' + ic('printer') + 'Cetak Semua Kelas Terpilih (PDF Gabungan)</button></div></div>' +
       '<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:36px"></th><th>Program Studi · Semester</th><th>Kelas</th><th>Pola</th><th>SKS</th><th>Mata Kuliah</th><th>Mahasiswa</th><th class="right">Aksi</th></tr></thead><tbody>' +
       (list.map(r => { const mk = [...new Map(r.mk.map(u => [u.id, u])).values()], mhs = Dom.mhsRombel(r.prodi, r.angkatan, r.kelas).length;
-        return '<tr><td><input type="checkbox" style="width:17px;height:17px;accent-color:var(--primary)" data-ch="pilih" data-v="' + attr(r.key) + '" ' + (s.pilih[r.key] ? 'checked' : '') + '></td><td><b>' + dotProdi(r.prodi) + ' ' + esc(Dom.prodiNama(r.prodi)) + '</b> · Sem. ' + r.smt + '<div class="t-sub">Angkatan ' + esc(r.angkatan) + '</div></td><td>' + badgeKelas(r.kelas) + '</td><td><span class="badge ' + (r.pola === 'Hybrid' ? 'orange' : 'info') + '">' + esc(r.pola) + '</span></td>' +
+        return '<tr><td><input type="checkbox" style="width:17px;height:17px;accent-color:var(--primary)" data-ch="pilih" data-v="' + attr(r.key) + '" ' + (s.pilih[r.key] ? 'checked' : '') + '></td><td><b>' + dotProdi(r.prodi) + ' ' + esc(Dom.prodiNama(r.prodi)) + '</b> · Sem. ' + r.smt + '<div class="t-sub">Angkatan ' + esc(r.angkatan) + '</div></td><td>' + badgeKelas(r.kelas) + '</td><td><span class="badge ' + (r.pola === 'Hybrid' ? 'orange' : r.pola === 'Smt7' ? 'navy' : 'info') + '">' + esc(Dom.polaLabel(r.pola)) + '</span></td>' +
           '<td>' + mk.reduce((a, u) => a + u.sks, 0) + ' SKS</td><td>' + mk.length + ' MK</td><td>' + mhs + ' mhs</td><td class="right nowrap"><button class="btn btn-sm" data-a="excel1" data-v="' + attr(r.key) + '">' + ic('sheet', 'ic-sm') + '</button> <button class="btn btn-sm btn-soft" data-a="lihat1" data-v="' + attr(r.key) + '">' + ic('eye', 'ic-sm') + 'Pratinjau &amp; Cetak</button></td></tr>'; }).join('') ||
         '<tr><td colspan="8">' + kosong('Tidak ada kelas pada filter ini.', 'building') + '</td></tr>') + '</tbody></table></div></div></div>';
   },
@@ -61,8 +61,8 @@ defPage('cetak-jadwal', {
   },
   vSeluruh(per) {
     const um = Dom.unitMap(per);
-    return '<div class="grid2">' + ['Reguler', 'Hybrid'].map(p => { const j = Dom.jadwal(per, p).filter(x => x.Posisi === 'GRID'), rb = new Set(j.map(x => (um.get(x.RealisasiID) || {}).rombel).filter(Boolean));
-      return '<div class="card card-b"><div class="row"><div class="ik" style="width:44px;height:44px;border-radius:12px;background:var(--accent-50);color:var(--accent-h);display:grid;place-items:center">' + ic('grid') + '</div><div><b style="font-size:16px">Seluruh Jadwal — Pola ' + p + '</b><div class="muted">' + (p === 'Hybrid' ? 'Jumat & Sabtu' : 'Senin – Jumat · termasuk Ma\'had Aly') + '</div></div></div>' +
+    return '<div class="grid2">' + ['Reguler', 'Hybrid'].concat(Dom.jadwal(per, 'Smt7').some(x => x.Posisi === 'GRID') ? ['Smt7'] : []).map(p => { const j = Dom.jadwal(per, p).filter(x => x.Posisi === 'GRID'), rb = new Set(j.map(x => (um.get(x.RealisasiID) || {}).rombel).filter(Boolean));
+      return '<div class="card card-b"><div class="row"><div class="ik" style="width:44px;height:44px;border-radius:12px;background:var(--accent-50);color:var(--accent-h);display:grid;place-items:center">' + ic('grid') + '</div><div><b style="font-size:16px">Seluruh Jadwal — ' + (p === 'Smt7' ? 'Semester 7 Reguler' : 'Pola ' + p) + '</b><div class="muted">' + (p === 'Hybrid' ? 'Jumat & Sabtu' : p === 'Smt7' ? 'Juni – Agustus · jam sesi Reguler' : 'Senin – Jumat · termasuk Ma\'had Aly') + '</div></div></div>' +
         '<div class="mini-stats" style="margin:14px 0"><div><small>Kelas</small><b>' + rb.size + '</b></div><div><small>Sesi terisi</small><b>' + j.length + '</b></div><div><small>Kertas</small><b>A4 Landscape</b></div></div>' +
         '<div class="row"><button class="btn" data-a="excelAll" data-v="' + p + '" ' + (j.length ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><span class="sp"></span><button class="btn btn-primary" data-a="lihatAll" data-v="' + p + '" ' + (j.length ? '' : 'disabled') + '>' + ic('eye') + 'Pratinjau &amp; Cetak</button></div></div>'; }).join('') + '</div>' +
       '<div class="row" style="margin-top:14px"><span class="sp"></span><button class="btn btn-accent" data-a="lihatAll" data-v="">' + ic('printer') + 'Cetak Kedua Pola (2 lembar)</button></div>';
@@ -112,8 +112,8 @@ defPage('cetak-jadwal', {
     lihatD(b) { this.bukaDosen([b.dataset.v]); },
     cetakDosen() { const ids = Object.keys(this.st.pilihD).filter(id => this.st.pilihD[id] && Dom.dosenBerjadwal(App.perAktif()).has(id)); if (ids.length) this.bukaDosen(ids); },
     lihatAll(b) {
-      const per = App.perAktif(), pola = b.dataset.v ? [b.dataset.v] : ['Reguler', 'Hybrid'].filter(p => Dom.jadwal(per, p).some(x => x.Posisi === 'GRID'));
-      Cetak.buka({ judul: 'Pratinjau — Seluruh Jadwal', sub: pola.join(' & ') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH', simpan: 'per', orientasi: 'landscape', bisaOrientasi: false, tata: 'JADWAL',
+      const per = App.perAktif(), pola = b.dataset.v ? [b.dataset.v] : ['Reguler', 'Hybrid', 'Smt7'].filter(p => Dom.jadwal(per, p).some(x => x.Posisi === 'GRID'));
+      Cetak.buka({ judul: 'Pratinjau — Seluruh Jadwal', sub: pola.map(p => Dom.polaLabel(p)).join(' & ') + ' · ' + Dom.perLabel(per), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH', simpan: 'per', orientasi: 'landscape', bisaOrientasi: false, tata: 'JADWAL',
         buat: (ctx) => pola.map(p => Doc.jadwalSeluruh(p, per, { orient: 'landscape', tata: ctx.tata })) });
     },
     async excelAll(b) {
@@ -244,17 +244,25 @@ defPage('cetak-absensi', {
    ===================================================================== */
 defPage('cetak-hadir', {
   deps: ['Mahasiswa', 'Kelas', 'Prodi', 'Dosen', 'Aset', 'Pengaturan'], refreshTabel: ['Mahasiswa', 'Dosen'], pakaiPer: true,
-  st: { judul: '', tanggal: '', lokasi: '', program: '', or: 'portrait', prog: '', jk: '', pilih: {}, peserta: 'mhs', dpilih: {}, dq: '', dpola: '' },
+  st: { judul: '', tanggal: '', lokasi: '', program: '', or: 'portrait', prog: '', jk: '', pilih: {}, peserta: 'mhs', dpilih: {}, dq: '', dpola: '', arsip: false },
+  /** (v1.9) Rombel aktif + (bila dipilih) rombel mahasiswa lulus / angkatan diarsipkan. */
+  rombelList(per) {
+    const akt = Dom.rombelMhs(per); if (!this.st.arsip || !MhsArsip.data) return akt;
+    const m = new Map(akt.map(r => [r.key, Object.assign({}, r)]));
+    MhsArsip.rombel(per).forEach(r => { const a = m.get(r.key); if (a) { a.nArsip = r.n; } else m.set(r.key, Object.assign({ nArsip: r.n }, r)); });
+    return [...m.values()].sort(Dom.rombelUrut);
+  },
   dosenList(per) {
     const s = this.st, berj = Dom.dosenBerjadwal(per);
     return Dom.dosen().filter(d => (!s.dpola || (s.dpola === 'jadwal' ? berj.has(d.ID) : (berj.get(d.ID) || []).some(u => u.pola === s.dpola))) && cocok(d.Nama + ' ' + d.NIDN, s.dq));
   },
   render() {
-    const s = this.st, per = App.perAktif(), rombel = Dom.rombelMhs(per), dsnMode = s.peserta === 'dosen';
+    const s = this.st, per = App.perAktif(), rombel = this.rombelList(per), dsnMode = s.peserta === 'dosen';
+    if (s.arsip && !MhsArsip.data && !MhsArsip._p) MhsArsip.ambil().then(() => { if (App.cur === this) this.render(); });
     if (!s.tanggal) s.tanggal = isoTgl();
     const kls = Dom.kelasTerjadwal().map(k => k.Nama), list = rombel.filter(r => !s.prog || r.kelas === s.prog), nPilih = list.filter(r => s.pilih[r.key]).length;
     const dl = this.dosenList(per), nD = Object.keys(s.dpilih).filter(id => s.dpilih[id]).length, nDl = dl.filter(d => s.dpilih[d.ID]).length;
-    const hit = (r) => { const m = Dom.mhsRombel(r.prodi, r.angkatan, r.kelas, s.jk); return { n: m.length, L: m.filter(x => x.JK === 'L').length, P: m.filter(x => x.JK === 'P').length }; };
+    const hit = (r) => { const m = Doc.pesertaDH(r, { jk: s.jk, sertakanArsip: s.arsip }); return { n: m.length, L: m.filter(x => x.JK === 'L').length, P: m.filter(x => x.JK === 'P').length }; };
     const t = Tata.nilai('DAFTAR_HADIR');
     const tombol = dsnMode ? '<button class="btn btn-primary" data-a="cetakDosen" ' + (nD ? '' : 'disabled') + '>' + ic('printer') + 'Cetak Daftar Hadir Dosen (' + nD + ')</button>'
       : '<button class="btn btn-primary" data-a="semua" ' + (nPilih ? '' : 'disabled') + '>' + ic('printer') + 'Cetak Semua Kelas Terpilih (' + nPilih + ')</button>';
@@ -270,7 +278,9 @@ defPage('cetak-hadir', {
           '<div class="input-ic">' + ic('search') + '<input class="input" data-in="dq" placeholder="Cari nama dosen atau NIDN…" value="' + attr(s.dq) + '"></div></div></div>'
         : '<div class="card"><div class="card-h"><h3>' + ic('filter') + 'Bagian 2: Filter &amp; Rombel</h3><span class="sp"></span><span class="faint">' + list.length + ' dari ' + rombel.length + ' tampil</span></div><div class="card-b stack">' +
           '<div class="field"><label>Program Kelas</label><div class="row gap-s"><button class="chip ' + (!s.prog ? 'on' : '') + '" data-a="prog" data-v="">Semua <small>(' + rombel.length + ')</small></button>' + kls.map(k => '<button class="chip ' + (s.prog === k ? 'on' : '') + '" data-a="prog" data-v="' + attr(k) + '">' + esc(k) + ' <small>(' + rombel.filter(r => r.kelas === k).length + ')</small></button>').join('') + '</div></div>' +
-          '<div class="field"><label>Filter Kelompok Mahasiswa</label>' + jkSeg(s.jk) + '</div></div></div>') + '</div>' +
+          '<div class="field"><label>Filter Kelompok Mahasiswa</label>' + jkSeg(s.jk) + '</div>' +
+          '<label class="chk"><input type="checkbox" data-ch="arsip" ' + (s.arsip ? 'checked' : '') + '> Sertakan mahasiswa <b>lulus</b> &amp; angkatan yang <b>diarsipkan</b></label>' +
+          (s.arsip ? '<span class="help">' + (MhsArsip.data ? MhsArsip.data.length + ' mahasiswa dari Rekap Mahasiswa ikut ditampilkan (hanya untuk daftar hadir; data lain tidak berubah).' : 'Memuat dari Rekap Mahasiswa…') + '</span>' : '') + '</div></div>') + '</div>' +
       '<div class="alert info" style="margin:16px 0 0">' + ic('info') + '<div><b>Kotak tanda tangan berpasangan:</b> setiap kotak setinggi dua baris nama — kotak kiri untuk nomor ganjil (nomor di pojok kiri atas), kotak kanan untuk nomor genap (nomor di pojok kiri bawah). ' +
         (t.kosong ? 'Ditambah ' + t.kosong + ' baris kosong untuk peserta tambahan. ' : '') + 'Lebar kolom, tinggi baris, kop surat, dan catatan diatur lewat tombol <b>Tata Letak</b> di pratinjau.</div></div>' +
       (dsnMode
@@ -281,13 +291,13 @@ defPage('cetak-hadir', {
             '<tr><td colspan="4">' + kosong('Tidak ada dosen pada filter ini.', 'users') + '</td></tr>') + '</tbody></table></div></div>'
         : '<div class="card" style="margin-top:16px"><div class="card-h"><label class="chk"><input type="checkbox" data-ch="semua" ' + (list.length && nPilih === list.length ? 'checked' : '') + '> <b>Pilih semua rombel terfilter</b></label><span class="sp"></span><span class="faint">' + nPilih + ' dipilih</span></div>' +
           '<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:36px"></th><th>Prodi</th><th>Semester &amp; Kelas</th><th>Program</th><th>Mahasiswa</th><th class="right">Aksi</th></tr></thead><tbody>' +
-          (list.map(r => { const h = hit(r); return '<tr><td><input type="checkbox" style="width:17px;height:17px;accent-color:var(--primary)" data-ch="pilih" data-v="' + attr(r.key) + '" ' + (s.pilih[r.key] ? 'checked' : '') + '></td><td><b>' + dotProdi(r.prodi) + ' ' + esc(Dom.prodiNama(r.prodi)) + '</b></td><td>Semester ' + r.smt + ' · ' + esc(r.kelas) + '<div class="t-sub">Angkatan ' + esc(r.angkatan) + '</div></td><td>' + badgeKelas(r.kelas) + '</td>' +
+          (list.map(r => { const h = hit(r); return '<tr><td><input type="checkbox" style="width:17px;height:17px;accent-color:var(--primary)" data-ch="pilih" data-v="' + attr(r.key) + '" ' + (s.pilih[r.key] ? 'checked' : '') + '></td><td><b>' + dotProdi(r.prodi) + ' ' + esc(Dom.prodiNama(r.prodi)) + '</b></td><td>' + (r.arsip ? esc(r.kelas) : 'Semester ' + r.smt + ' · ' + esc(r.kelas)) + '<div class="t-sub">Angkatan ' + esc(r.angkatan) + (r.arsip ? ' <span class="badge sq">' + ic('archive', 'ic-sm') + (Dom.angkatanArsip().has(r.angkatan) ? 'diarsipkan' : 'lulus') + '</span>' : r.nArsip ? ' <span class="badge sq">+' + r.nArsip + ' lulus</span>' : '') + '</div></td><td>' + badgeKelas(r.kelas) + '</td>' +
             '<td><b>' + h.n + '</b> mahasiswa <span class="faint">(L:' + h.L + ' · P:' + h.P + ')</span></td><td class="right"><button class="btn btn-sm btn-soft" data-a="lihat" data-v="' + attr(r.key) + '">' + ic('eye', 'ic-sm') + 'Cetak Daftar Hadir</button></td></tr>'; }).join('') ||
             '<tr><td colspan="6">' + kosong('Tidak ada rombel mahasiswa aktif pada filter ini.', 'users') + '</td></tr>') + '</tbody></table></div></div>');
   },
-  f() { const s = this.st; return { judul: s.judul, tanggal: s.tanggal, lokasi: s.lokasi, program: s.program.trim(), jk: s.jk }; },
+  f() { const s = this.st; return { judul: s.judul, tanggal: s.tanggal, lokasi: s.lokasi, program: s.program.trim(), jk: s.jk, sertakanArsip: s.arsip }; },
   buka(keys) {
-    const s = this.st, per = App.perAktif(), rbs = Dom.rombelMhs(per).filter(r => keys.includes(r.key));
+    const s = this.st, per = App.perAktif(), rbs = this.rombelList(per).filter(r => keys.includes(r.key));
     if (!s.tanggal) return toast('Isi Hari & Tanggal kegiatan.', 'err');
     const f = this.f();
     Cetak.buka({ judul: 'Pratinjau — Daftar Hadir', sub: (s.judul || 'Kegiatan') + ' · ' + rbs.length + ' kelas', periode: per, folder: 'Daftar Hadir', prefix: 'DH', jenis: 'DAFTAR_HADIR', orientasi: s.or, simpan: rbs.length === 1 ? 'per' : 'gabung', tata: 'DAFTAR_HADIR',
@@ -310,7 +320,8 @@ defPage('cetak-hadir', {
   },
   ch: {
     tanggal(t) { this.st.tanggal = t.value; this.render(); }, pilih(t) { this.st.pilih[t.dataset.v] = t.checked; this.render(); },
-    semua(t) { Dom.rombelMhs(App.perAktif()).filter(r => !this.st.prog || r.kelas === this.st.prog).forEach(r => { this.st.pilih[r.key] = t.checked; }); this.render(); },
+    semua(t) { this.rombelList(App.perAktif()).filter(r => !this.st.prog || r.kelas === this.st.prog).forEach(r => { this.st.pilih[r.key] = t.checked; }); this.render(); },
+    arsip(t) { this.st.arsip = t.checked; if (t.checked && !MhsArsip.data) { MhsArsip.ambil().then(() => { if (App.cur === this) this.render(); }); } this.render(); },
     dpilih(t) { this.st.dpilih[t.dataset.v] = t.checked; this.render(); },
     semuaD(t) { this.dosenList(App.perAktif()).forEach(d => { this.st.dpilih[d.ID] = t.checked; }); this.render(); }
   },

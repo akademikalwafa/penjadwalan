@@ -332,16 +332,74 @@ const GridView = {
   lepas() { document.body.classList.remove('gv-penuh-on'); }
 };
 document.addEventListener('keydown', (e) => { if (e.key !== 'Escape' || !GridView._penuh || document.querySelector('.modal-back') || !App.cur || !App.cur.el || !App.cur.el.querySelector('.card.gv-penuh')) return; GridView._penuh = false; App.cur.render(); });
+/* (v1.9) Batasan jadwal per prodi/kelas — dikelola dari Generate Jadwal, dipatuhi generator & seret manual. */
+const BatasJadwal = {
+  ringkas(a) {
+    const sasaran = [(a.prodi || []).length ? a.prodi.join(', ') : 'Semua prodi', (a.kelas || []).length ? a.kelas.join(', ') : 'semua kelas'].join(' · ');
+    return '<b>' + (a.jenis === 'hanya' ? 'Hanya boleh' : 'Tidak boleh') + '</b> ' + esc(Dom.batasTeksSlot(a.slot || [])) + ' <span class="faint">— ' + esc(sasaran) + ' · pola ' + esc(a.pola || 'semua') + '</span>' + (a.ket ? '<div class="t-sub">' + esc(a.ket) + '</div>' : '');
+  },
+  dialog(polaAwal) {
+    let daftar = JSON.parse(JSON.stringify(Dom.batas())), ed = null, kotor = false;
+    const kosongBaru = () => ({ id: 'BT' + uid(6), aktif: true, jenis: 'hanya', pola: polaAwal || 'Reguler', prodi: [], kelas: [], slot: [], ket: '' });
+    const chip = (a, k, v, label) => '<button type="button" class="chip' + (a[k].includes(v) ? ' on' : '') + '" data-a="btTgl" data-k="' + k + '" data-v="' + attr(v) + '">' + esc(label) + '</button>';
+    const tampilan = () => {
+      if (!ed) return '<div class="stack">' + (daftar.length ? daftar.map((a, i) => '<div class="bt-row' + (a.aktif === false ? ' mati' : '') + '"><label class="switch" title="Aktif / nonaktif"><input type="checkbox" data-bt-aktif="' + i + '" ' + (a.aktif !== false ? 'checked' : '') + '><i></i></label><div class="bt-tx">' + this.ringkas(a) + '</div>' +
+          '<button class="btn btn-sm btn-ghost" data-a="btUbah" data-i="' + i + '">' + ic('edit', 'ic-sm') + 'Ubah</button><button class="btn btn-sm btn-icon btn-ghost" data-a="btHapus" data-i="' + i + '" title="Hapus">' + ic('trash', 'ic-sm') + '</button></div>').join('')
+          : '<div class="faint" style="padding:6px 2px">Belum ada batasan. Contoh: ES, HES, PAI hanya sesi 1–3; IAT hanya sesi 3–4; Ma\'had Aly Ikhwan tidak boleh Jumat sesi 3.</div>') +
+          '<div><button class="btn" data-a="btBaru">' + ic('plus') + 'Tambah batasan</button></div>' +
+          '<div class="help">Generate Jadwal hanya memakai sesi yang diizinkan. Sel terlarang diarsir di matriks dan kartu tidak dapat diseret ke sana. Kartu terkunci yang sudah ada di sel terlarang tetap di tempatnya (ditandai).</div></div>';
+      const a = ed.a, pola = a.pola || 'Reguler', sl = Dom.slots(pola), hari = Dom.hariPola(pola), sesi = Dom.sesiPola(pola);
+      const kelasL = Dom.kelas().filter(k => !a.pola || k.Pola === a.pola);
+      const sel = (h, n) => { const t = (h || '*') + '|' + n, on = a.slot.includes(t), viaSemua = h && a.slot.includes('*|' + n), ada = !h || sl.some(x => x.hari === h && x.sesi === n);
+        return '<td class="center">' + (ada ? '<input type="checkbox" data-bt-slot="' + attr(t) + '" ' + (on || viaSemua ? 'checked' : '') + (viaSemua ? ' disabled title="Sudah termasuk pilihan Semua hari"' : '') + '>' : '<span class="faint">—</span>') + '</td>'; };
+      return '<div class="stack">' +
+        '<div class="fgrid c2"><div class="field"><label>Jenis batasan</label><div class="seg">' + [['hanya', 'Hanya boleh di sesi terpilih'], ['larang', 'Tidak boleh di sesi terpilih']].map(x => '<button type="button" data-a="btSet" data-k="jenis" data-v="' + x[0] + '" class="' + (a.jenis === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div>' +
+        '<div class="field"><label>Pola jam</label><div class="seg">' + [['Reguler', 'Reguler (+ Smt 7)'], ['Hybrid', 'Hybrid']].map(x => '<button type="button" data-a="btSet" data-k="pola" data-v="' + x[0] + '" class="' + (a.pola === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div></div></div>' +
+        '<div class="field"><label>Program studi <small class="faint">(tidak dipilih = semua prodi)</small></label><div class="row gap-s">' + Dom.prodi().map(p => chip(a, 'prodi', p.Kode, p.Kode)).join('') + '</div></div>' +
+        '<div class="field"><label>Kelas <small class="faint">(tidak dipilih = semua kelas)</small></label><div class="row gap-s">' + kelasL.map(k => chip(a, 'kelas', k.Nama, k.Nama)).join('') + '</div></div>' +
+        '<div class="field"><label>Sesi</label><div class="tbl-wrap"><table class="tbl compact bt-grid"><thead><tr><th>Hari</th>' + sesi.map(n => '<th class="center">Sesi ' + n + '</th>').join('') + '</tr></thead><tbody>' +
+          '<tr class="bt-semua"><td><b>Semua hari</b></td>' + sesi.map(n => sel('', n)).join('') + '</tr>' + hari.map(h => '<tr><td>' + esc(h) + '</td>' + sesi.map(n => sel(h, n)).join('') + '</tr>').join('') + '</tbody></table></div></div>' +
+        '<div class="field"><label>Keterangan (opsional)</label><input class="input" data-bt-ket maxlength="120" value="' + attr(a.ket || '') + '" placeholder="mis. IAT kuliah siang"></div>' +
+        '<div class="row"><span class="sp"></span><button class="btn" data-a="btBatal">Batal</button><button class="btn btn-primary" data-a="btTerap">' + ic('check') + 'Terapkan</button></div></div>';
+    };
+    const m = Modal.buka({ title: 'Batasan Generate Jadwal', sub: 'Sesi yang boleh / tidak boleh dipakai per prodi & kelas', icon: 'shield', size: 'lg', body: '<div id="bt-isi"></div>',
+      foot: '<button class="btn" data-close>Tutup</button><button class="btn btn-primary" data-a="btSimpan">' + ic('save') + 'Simpan Batasan</button>',
+      onChange: (e, mm) => {
+        const t = e.target;
+        if (t.dataset.btAktif !== undefined) { daftar[+t.dataset.btAktif].aktif = t.checked; kotor = true; segar(); }
+        if (t.dataset.btSlot !== undefined && ed) { const k = t.dataset.btSlot, l = ed.a.slot; if (t.checked) { if (!l.includes(k)) l.push(k); } else ed.a.slot = l.filter(x => x !== k);
+          if (k.startsWith('*|')) { const n = k.split('|')[1]; ed.a.slot = ed.a.slot.filter(x => x.startsWith('*|') || x.split('|')[1] !== n); } segar(); }
+      },
+      onInput: (e) => { if (e.target.dataset.btKet !== undefined && ed) ed.a.ket = e.target.value; },
+      acts: {
+        btBaru: () => { ed = { i: -1, a: kosongBaru() }; segar(); },
+        btUbah: (b) => { ed = { i: +b.dataset.i, a: JSON.parse(JSON.stringify(daftar[+b.dataset.i])) }; segar(); },
+        btHapus: (b) => { daftar.splice(+b.dataset.i, 1); kotor = true; segar(); },
+        btBatal: () => { ed = null; segar(); },
+        btSet: (b) => { ed.a[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'pola') { ed.a.kelas = ed.a.kelas.filter(n => Dom.kelasPola(n) === b.dataset.v); ed.a.slot = ed.a.slot.filter(t => { const [h, n] = t.split('|'); return h === '*' ? Dom.sesiPola(b.dataset.v).includes(+n) : Dom.slots(b.dataset.v).some(x => x.hari === h && x.sesi === +n); }); } segar(); },
+        btTgl: (b) => { const l = ed.a[b.dataset.k], v = b.dataset.v; ed.a[b.dataset.k] = l.includes(v) ? l.filter(x => x !== v) : l.concat(v); segar(); },
+        btTerap: () => { if (!ed.a.slot.length) return toast('Centang minimal satu sesi.', 'warn'); if (ed.i < 0) daftar.push(ed.a); else daftar[ed.i] = ed.a; ed = null; kotor = true; segar(); },
+        btSimpan: async (b, e, mm) => {
+          if (ed) return toast('Selesaikan dulu batasan yang sedang diubah (Terapkan atau Batal).', 'warn');
+          const r = await denganSibuk(b, 'Menyimpan…', () => api('jadwal.batas', { aturan: daftar }));
+          if (r.success) { kotor = false; toast(r.message); mm.close(); if (App.cur && App.cur.render) App.cur.render(); }
+        }
+      } });
+    const segar = () => { const el = $('#bt-isi', m.el); if (el) el.innerHTML = tampilan(); };
+    segar();
+  }
+};
 const GridJ = {
   /** cfg: {slots, rombel:[{key,label,sub,warna}], isi:Map(rb#slot → [item]), kartu(item), filterHari, mhs(rb)} */
   tabel(cfg) {
     const slots = cfg.filterHari ? cfg.slots.filter(s => s.hari === cfg.filterHari) : cfg.slots, hari = [...new Set(slots.map(s => s.hari))];
     const akhirHari = new Set(); hari.forEach(h => { const l = slots.filter(s => s.hari === h); akhirHari.add(l[l.length - 1].key); });
-    let h = '<table class="sg sg-fix ' + (cfg.kelas || '') + '" style="--n:' + Math.max(1, slots.length) + '"><thead><tr><th class="rh" rowspan="2">KELAS / ROMBEL</th>' + hari.map(x => '<th colspan="' + slots.filter(s => s.hari === x).length + '">' + x + '</th>').join('') + '</tr><tr>' +
-      slots.map(s => '<th>S' + s.sesi + '<small>' + s.mulai + '–' + s.selesai + '</small></th>').join('') + '</tr></thead><tbody>';
+    let h = '<table class="sg sg-fix ' + (cfg.kelas || '') + '" style="--n:' + Math.max(1, slots.length) + '"><thead><tr><th class="rh" rowspan="2">KELAS / ROMBEL</th>' + hari.map(x => '<th colspan="' + slots.filter(s => s.hari === x).length + '"' + (cfg.merah && cfg.merah.has(x) ? ' class="hr-merah" title="Tanggal merah"' : '') + '>' + x + (cfg.merah && cfg.merah.has(x) ? ' <small>· tanggal merah</small>' : '') + '</th>').join('') + '</tr><tr>' +
+      slots.map(s => '<th' + (cfg.merah && cfg.merah.has(s.hari) ? ' class="hr-merah"' : '') + '>S' + s.sesi + '<small>' + s.mulai + '–' + s.selesai + '</small></th>').join('') + '</tr></thead><tbody>';
     cfg.rombel.forEach(rb => {
       h += '<tr><td class="rh"><div class="rb" style="--c:' + attr(rb.warna) + '"><b>' + esc(rb.label) + '</b><small>' + esc(rb.sub || '') + '</small></div></td>' +
-        slots.map(s => { const l = cfg.isi.get(rb.key + '#' + s.key) || []; return '<td class="cell' + (akhirHari.has(s.key) ? ' day-end' : '') + '" data-rb="' + attr(rb.key) + '" data-s="' + attr(s.key) + '">' + (l.length ? l.map(cfg.kartu).join('') : '<div class="sg-empty">Kosong</div>') + '</td>'; }).join('') + '</tr>';
+        slots.map(s => { const l = cfg.isi.get(rb.key + '#' + s.key) || [], bl = cfg.blok ? cfg.blok(rb, s) : '', mr = cfg.merah && cfg.merah.has(s.hari);
+          return '<td class="cell' + (akhirHari.has(s.key) ? ' day-end' : '') + (bl ? ' sg-blok' : '') + (mr ? ' hr-merah' : '') + '" data-rb="' + attr(rb.key) + '" data-s="' + attr(s.key) + '"' + (bl ? ' title="Dibatasi: ' + attr(bl) + '"' : '') + '>' + (l.length ? l.map(cfg.kartu).join('') : '<div class="sg-empty">' + (bl ? ic('lock', 'ic-sm') + 'Dibatasi' : 'Kosong') + '</div>') + '</td>'; }).join('') + '</tr>';
     });
     if (!cfg.rombel.length) h += '<tr><td colspan="' + (slots.length + 1) + '">' + kosong('Belum ada mata kuliah untuk pola ini. Isi Realisasi Kurikulum terlebih dahulu.', 'calplus') + '</td></tr>';
     return h + '</tbody></table>';
@@ -354,12 +412,12 @@ const GridJ = {
 defPage('jadwal', {
   deps: ['Jadwal', 'Realisasi', 'Kurikulum', 'Dosen', 'JamSesi', 'Kelas', 'Prodi', 'Mahasiswa'], refreshTabel: ['Jadwal', 'Realisasi', 'Kurikulum', 'Dosen'],
   st: { pola: 'Reguler', kerja: {}, hari: '', prodi: '', smt: '', warna: true, hlgb: true },
-  onParams(p) { this.st.pola = p[0] === 'hybrid' ? 'Hybrid' : 'Reguler'; },
-  judulMenu() { return 'Generate Jadwal — Kelas ' + this.st.pola; },
+  onParams(p) { this.st.pola = p[0] === 'hybrid' ? 'Hybrid' : p[0] === 'smt7' ? 'Smt7' : 'Reguler'; },
+  judulMenu() { return 'Generate Jadwal — ' + (this.st.pola === 'Smt7' ? 'Semester 7 Reguler' : 'Kelas ' + this.st.pola); },
   w() { const p = this.st.pola; if (!this.st.kerja[p]) this.st.kerja[p] = { map: null, kotor: false, alasan: {}, gen: null }; return this.st.kerja[p]; },
-  isDirty() { return ['Reguler', 'Hybrid'].some(p => this.st.kerja[p] && this.st.kerja[p].kotor); },
-  dirtyInfo() { const p = ['Reguler', 'Hybrid'].filter(x => this.st.kerja[x] && this.st.kerja[x].kotor); return { judul: 'Jadwal ' + p.join(' & ') + ' belum disimpan', sub: 'Simpan agar jadwal berlaku & mata kuliah menjadi permanen.' }; },
-  buang() { ['Reguler', 'Hybrid'].forEach(p => { if (this.st.kerja[p]) { this.st.kerja[p].map = null; this.st.kerja[p].kotor = false; } }); this.render(); },
+  isDirty() { return ['Reguler', 'Hybrid', 'Smt7'].some(p => this.st.kerja[p] && this.st.kerja[p].kotor); },
+  dirtyInfo() { const p = ['Reguler', 'Hybrid', 'Smt7'].filter(x => this.st.kerja[x] && this.st.kerja[x].kotor); return { judul: 'Jadwal ' + p.map(x => Dom.polaLabel(x)).join(' & ') + ' belum disimpan', sub: 'Simpan agar jadwal berlaku & mata kuliah menjadi permanen.' }; },
+  buang() { ['Reguler', 'Hybrid', 'Smt7'].forEach(p => { if (this.st.kerja[p]) { this.st.kerja[p].map = null; this.st.kerja[p].kotor = false; } }); this.render(); },
   /** Salinan kerja: kunci uid#bagian → {uid, b, hari, sesi, posisi, kunci} */
   siapkan() {
     const w = this.w(), per = App.periode.disusun.key, pola = this.st.pola, units = Dom.units(per).filter(u => u.pola === pola);
@@ -375,6 +433,7 @@ defPage('jadwal', {
     return w;
   },
   entriLain() {
+    if (this.st.pola === 'Smt7') return [];   /* (v1.9) Semester 7 (Juni–Agustus) terpisah penuh dari jadwal lain */
     const per = App.periode.disusun.key, lain = this.st.pola === 'Reguler' ? 'Hybrid' : 'Reguler', wl = this.st.kerja[lain];
     if (wl && wl.map && wl.kotor) return [...wl.map.values()].filter(x => x.posisi === 'GRID').map(x => ({ uid: x.uid, hari: x.hari, sesi: x.sesi, pola: lain, RealisasiID: x.uid, Hari: x.hari, Sesi: x.sesi }));
     return Dom.jadwal(per, lain).filter(j => j.Posisi === 'GRID').map(j => ({ uid: j.RealisasiID, hari: j.Hari, sesi: j.Sesi, pola: lain, RealisasiID: j.RealisasiID, Hari: j.Hari, Sesi: j.Sesi }));
@@ -382,33 +441,36 @@ defPage('jadwal', {
   hide() { GridView.lepas(); },
   onShow() { GridView.terap(this.el); },
   render() {
+    if (this.st.pola === 'Smt7' && !Dom.smt7Cfg(App.periode.disusun.key)) return this.renderSmt7Mati();
     const gul = GridView.ambil(this.el, 'jd|' + this.st.pola + '|' + this.st.hari);
-    const s = this.st, pola = s.pola, per = App.periode.disusun.key, w = this.siapkan(), um = Dom.unitMap(per), slots = Dom.slots(pola);
+    const s = this.st, pola = s.pola, per = App.periode.disusun.key, w = this.siapkan(), um = Dom.unitMap(per), slots = Dom.slots(pola), labelP = pola === 'Smt7' ? 'Semester 7 Reguler' : 'Kelas ' + pola, s7 = Dom.smt7Cfg(per), nBatas = Dom.batas().filter(a => a && a.aktif !== false).length;
     const items = [...w.map.values()], grid = items.filter(x => x.posisi === 'GRID'), luar = items.filter(x => x.posisi !== 'GRID');
     const cek = Dom.periksa(grid.map(x => ({ uid: x.uid, hari: x.hari, sesi: x.sesi, pola })).concat(this.entriLain()), per, pola);
     this._cek = cek;
     const romAll = Dom.rombelJadwal(per, pola);
-    const rombel = romAll.filter(r => (!s.prodi || r.prodi === s.prodi) && (!s.smt || String(r.smt) === s.smt)).map(r => ({ key: r.key, label: r.prodi + ' · Smt ' + r.smt + ' (' + r.kelas + ')', sub: Dom.prodiNama(r.prodi) + ' · ' + Dom.mhsRombel(r.prodi, r.angkatan, r.kelas).length + ' mhs', warna: Dom.prodiWarna(r.prodi) }));
+    const rombel = romAll.filter(r => (!s.prodi || r.prodi === s.prodi) && (!s.smt || String(r.smt) === s.smt)).map(r => ({ key: r.key, label: r.prodi + ' · Smt ' + r.smt + ' (' + r.kelas + ')', sub: Dom.prodiNama(r.prodi) + ' · ' + Dom.mhsRombel(r.prodi, r.angkatan, r.kelas).length + ' mhs', warna: Dom.prodiWarna(r.prodi), prodi: r.prodi, kelas: r.kelas }));
     const isi = new Map(); grid.forEach(x => { const u = um.get(x.uid); if (!u) return; const k = u.rombel + '#' + x.hari + '|' + x.sesi; if (!isi.has(k)) isi.set(k, []); isi.get(k).push(x); });
     const nMasalah = [...cek.masalah.keys()].length, dosenAktif = new Set(grid.flatMap(x => (um.get(x.uid) || { dosen: [] }).dosen));
     const pctPlot = pct(grid.length, items.length);
     const legDosen = [...dosenAktif].slice(0, 8).map(id => '<span><i style="background:' + Dom.warnaDosen(id) + ';border-radius:50%"></i>' + esc(Dom.namaPendek(Dom.dosenNama(id))) + '</span>').join('') + (dosenAktif.size > 8 ? '<span class="faint">+' + (dosenAktif.size - 8) + ' dosen lainnya</span>' : '');
-    const sesiTeks = Dom.sesiPola(pola).length + ' Sesi ' + pola + (slots.length ? ': ' + slots[0].mulai + ' – ' + slots[slots.length - 1].selesai + ' WIB' : '');
-    this.el.innerHTML = kepala({ crumb: ['Proses', 'Generate Jadwal', 'Kelas ' + pola, 'T.A. ' + App.periode.disusun.ta + ' (' + App.periode.disusun.smt + ')'], judul: 'Generate Jadwal — Kelas ' + pola,
+    const sesiTeks = Dom.sesiPola(pola).length + ' Sesi ' + Dom.polaJam(pola) + (slots.length ? ': ' + slots[0].mulai + ' – ' + slots[slots.length - 1].selesai + ' WIB' : '');
+    this.el.innerHTML = kepala({ crumb: ['Proses', 'Generate Jadwal', labelP, 'T.A. ' + App.periode.disusun.ta + ' (' + App.periode.disusun.smt + ')'], judul: 'Generate Jadwal — ' + labelP,
         badge: ' <span class="badge ' + (w.kotor ? 'orange' : w.tersimpan ? 'ok' : '') + ' dot">' + (w.kotor ? 'Draft · ' + pctPlot + '% terplot · belum disimpan' : w.tersimpan ? 'Tersimpan · ' + pctPlot + '% terplot' : 'Belum digenerate') + '</span> <span class="badge info sq">' + esc(Dom.perLabel(per)) + '</span>',
-        desc: pola === 'Hybrid' ? 'Pola perkuliahan akhir pekan: Jumat sore–malam & Sabtu untuk kelas Hybrid.' : 'Kelas Reguler, Ma\'had Aly Ikhwan, dan Ma\'had Aly Akhwat · Senin–Jumat.',
-        aksi: '<button class="btn btn-primary" data-a="generate">' + ic('zap') + 'Generate Jadwal</button>' + btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (w.kotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel">' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak">' + ic('printer') + 'Cetak (A4)</button>' }) +
+        desc: pola === 'Hybrid' ? 'Pola perkuliahan akhir pekan: Jumat sore–malam & Sabtu untuk kelas Hybrid.' : pola === 'Smt7' ? 'Semester 7 kelas ' + (s7 ? s7.kelas.join(', ') : 'Reguler') + ' · kuliah Juni–Agustus (± 2 bulan) · jam sesi Reguler · terpisah penuh dari jadwal Reguler/Hybrid (tidak dihitung bentrok dengannya).' : 'Kelas Reguler, Ma\'had Aly Ikhwan, dan Ma\'had Aly Akhwat · Senin–Jumat.',
+        aksi: '<button class="btn btn-primary" data-a="generate">' + ic('zap') + 'Generate Jadwal</button><button class="btn" data-a="batas" title="Batasan sesi per prodi / kelas yang dipatuhi Generate Jadwal">' + ic('shield') + 'Batasan' + (nBatas ? ' <span class="badge info">' + nBatas + '</span>' : '') + '</button>' + btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (w.kotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel">' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak">' + ic('printer') + 'Cetak (A4)</button>' }) +
+      (pola === 'Smt7' ? '<div class="alert info s7-info">' + ic('cal') + '<div style="flex:1"><b>Jadwal khusus Semester 7 aktif</b> untuk ' + esc(Dom.perLabel(per)) + ' — kelas: <b>' + esc(s7.kelas.join(', ')) + '</b>. Kartu di sini tidak tampil di Generate Jadwal Reguler, dan Generate Ujian ' + esc(App.periode.disusun.smt) + ' tidak menyertakan MK Semester 7.</div><button class="btn btn-sm" data-a="s7Atur">' + ic('edit', 'ic-sm') + 'Ubah kelas</button><button class="btn btn-sm btn-ghost" data-a="s7Mati">Nonaktifkan</button></div>'
+        : pola === 'Reguler' && s7 ? '<div class="alert info">' + ic('info') + '<div>Kelas Semester 7 (' + esc(s7.kelas.join(', ')) + ') dijadwalkan terpisah di menu <a href="#/jadwal/smt7">Generate Jadwal → Semester 7 Reguler</a>.</div></div>' : '') +
       '<div class="kpis">' + kpi({ lb: 'Total Sesi Terplot', vl: grid.length + '<small>/ ' + items.length + ' sesi</small>', ic: 'calplus', bar: pctPlot, ft: pctPlot + '% terplot' }) +
       kpi({ lb: 'Konflik / Bentrok Dosen', vl: cek.bentrok + '<small>bentrok</small>', ic: cek.bentrok ? 'alert' : 'shield', cls: cek.bentrok ? 'err' : 'ok', ft: cek.bentrok ? 'Perbaiki kartu bertanda merah' : (nMasalah ? nMasalah + ' catatan ketersediaan' : 'Tervalidasi: tidak ada tumpang tindih') }) +
       kpi({ lb: 'Sesi di Luar Grid', vl: luar.length + '<small>sesi</small>', ic: 'clipboard', cls: luar.length ? 'warn' : '', ft: luar.length ? 'Perlu aksi — tersedia di baki bawah' : 'Semua mata kuliah masuk grid' }) +
-      kpi({ lb: 'Dosen Mengajar Aktif', vl: dosenAktif.size + '<small>dosen</small>', ic: 'users', ft: romAll.length + ' kelas/rombel pola ' + pola }) + '</div>' +
+      kpi({ lb: 'Dosen Mengajar Aktif', vl: dosenAktif.size + '<small>dosen</small>', ic: 'users', ft: romAll.length + ' kelas/rombel ' + (pola === 'Smt7' ? 'Semester 7' : 'pola ' + pola) }) + '</div>' +
       '<div class="card card-b" style="margin-bottom:14px"><div class="row"><div class="seg"><button data-a="hari" data-v="" class="' + (!s.hari ? 'on' : '') + '">Semua Hari</button>' + Dom.hariPola(pola).map(h => '<button data-a="hari" data-v="' + h + '" class="' + (s.hari === h ? 'on' : '') + '">' + h + '</button>').join('') + '</div><span class="sp"></span>' +
       '<select class="input" style="width:auto" data-ch="prodi"><option value="">Semua Prodi</option>' + opsi(Dom.prodi().map(p => ({ v: p.Kode, l: p.Nama })), s.prodi) + '</select>' +
       '<select class="input" style="width:auto" data-ch="smt"><option value="">Semua Semester</option>' + opsi([...new Set(romAll.map(r => r.smt))].sort((a, b) => a - b).map(x => ({ v: String(x), l: 'Semester ' + x })), s.smt) + '</select></div>' +
       '<div class="row" style="margin-top:10px"><label class="chk"><input type="checkbox" data-ch="warna" ' + (s.warna ? 'checked' : '') + '> Kode Warna Dosen</label><label class="chk"><input type="checkbox" data-ch="hlgb" ' + (s.hlgb ? 'checked' : '') + '> Highlight Gabungan</label><span class="sp"></span>' +
       '<div class="legend">' + legDosen + '<span>' + ic('lock', 'ic-sm') + ' Slot terkunci</span><span><i style="background:var(--accent)"></i>Kelas gabungan</span><span>' + ic('users', 'ic-sm') + ' 2 dosen (tahfidz)</span></div></div></div>' +
       '<div class="card" id="jg-root" data-gv="1"><div class="card-h"><h3>' + ic('grid') + 'Matriks Penjadwalan Mingguan (' + esc(sesiTeks) + ')</h3><span class="sp"></span><span class="muted" style="font-size:12.5px">' + ic('grip', 'ic-sm') + ' Seret kartu untuk memindah sesi · klik kanan untuk opsi · layar sentuh: tekan lama lalu geser</span>' + GridView.kontrol() + '</div>' +
-      '<div class="sg-wrap">' + GridJ.tabel({ slots, rombel, isi, filterHari: s.hari, kelas: (s.warna ? 'warna ' : '') + (s.hlgb ? 'hl-gb' : '') + GridView.kelas(), kartu: (x) => this.kartu(x, um, cek) }) + '</div>' +
+      '<div class="sg-wrap">' + GridJ.tabel({ slots, rombel, isi, filterHari: s.hari, kelas: (s.warna ? 'warna ' : '') + (s.hlgb ? 'hl-gb' : '') + GridView.kelas(), kartu: (x) => this.kartu(x, um, cek), blok: nBatas ? (rb, sl) => Dom.batasAlasan(rb.prodi, rb.kelas, pola, sl.hari, sl.sesi) : null }) + '</div>' +
       '<div class="card-h" style="border-top:1px solid var(--border);background:var(--warn-bg)"><h3>' + ic('alert') + 'Mata Kuliah di Luar Grid</h3><span class="badge ' + (luar.length ? 'warn' : 'ok') + '">' + luar.length + ' sesi</span><div class="sub">Dikelompokkan per prodi, semester, dan kelas. Seret kartu ke sel kosong di baris kelasnya, atau tarik kartu dari grid ke sini.</div></div>' +
       '<div class="tray" data-luar="1">' + this.baki(luar, um) + '</div></div>' +
       '<div class="alert info" style="margin-top:14px">' + ic('info') + '<div>Kartu yang dikunci (' + ic('lock', 'ic-sm') + ') tidak akan bergeser saat Generate Jadwal dijalankan ulang. Setelah disimpan, mata kuliah di grid menjadi <b>permanen</b> di Kurikulum.</div></div>';
@@ -438,10 +500,19 @@ defPage('jadwal', {
   boleh(it, t) {
     if (t.luar) return it.posisi === 'GRID';
     const u = Dom.unitMap(App.periode.disusun.key).get(it.uid); if (!u || u.rombel !== t.rb) return false;
+    if (this.batasTolak(it, t)) return false;   /* (v1.9) sel di luar batasan jadwal kelas/prodi (termasuk kelas gabungannya) */
     const lain = [...this.w().map.values()].filter(x => x.posisi === 'GRID' && x.k !== it.k && x.hari + '|' + x.sesi === t.slot && Dom.unitMap(App.periode.disusun.key).get(x.uid).rombel === t.rb);
     return !lain.some(x => x.kunci);
   },
-  alasan(it, t) { if (t.luar) return 'Kartu sudah di luar grid.'; const u = Dom.unitMap(App.periode.disusun.key).get(it.uid); if (u && u.rombel !== t.rb) return 'Kartu hanya dapat dipindah di baris kelasnya sendiri (' + u.prodi + ' ' + u.kelas + ').'; return 'Sel itu berisi kartu terkunci.'; },
+  alasan(it, t) { if (t.luar) return 'Kartu sudah di luar grid.'; const u = Dom.unitMap(App.periode.disusun.key).get(it.uid); if (u && u.rombel !== t.rb) return 'Kartu hanya dapat dipindah di baris kelasnya sendiri (' + u.prodi + ' ' + u.kelas + ').'; const bt = this.batasTolak(it, t); if (bt) return 'Tidak dapat diletakkan — di luar batasan jadwal: ' + bt; return 'Sel itu berisi kartu terkunci.'; },
+  /** (v1.9) Alasan sel tujuan dilarang batasan jadwal untuk kartu ini & anggota gabungnya ('' = boleh). */
+  batasTolak(it, t) {
+    if (!t || t.luar || !t.slot) return '';
+    const per = App.periode.disusun.key, um = Dom.unitMap(per), u = um.get(it.uid); if (!u) return '';
+    const [hari, sesi] = t.slot.split('|'), grup = u.gabung ? Dom.units(per).filter(x => x.gabung === u.gabung) : [u];
+    for (const x of grup) { const a = Dom.batasAlasan(x.prodi, x.kelas, x.pola, hari, sesi); if (a) return (x.id === u.id ? '' : x.prodi + ' ' + x.kelas + ': ') + a; }
+    return '';
+  },
   /** Pindah (dengan tukar bila sel terisi); anggota gabung ikut pindah. */
   jatuh(it, t) {
     const w = this.w(), um = Dom.unitMap(App.periode.disusun.key), u = um.get(it.uid);
@@ -524,12 +595,48 @@ defPage('jadwal', {
     const ubah = ang.length <= 2 ? ang.map(x => ({ ID: x.id, Gabung: '' })) : [{ ID: u.id, Gabung: '' }];
     await this.simpanRealisasi(ubah, 'Gabung kelas dilepas.');
   },
+  /** (v1.9) Menu Semester 7 Reguler belum aktif untuk periode yang disusun. */
+  renderSmt7Mati() {
+    const per = App.periode.disusun.key, d = App.periode.disusun, kelasR = Dom.kelas().filter(k => k.Pola === 'Reguler'), def = kelasR.filter(k => /reguler/i.test(k.Nama)).map(k => k.Nama);
+    const units7 = Dom.units(per).filter(u => u.smt === 7 && Dom.kelasPola(u.kelas) === 'Reguler'), rb7 = [...new Set(units7.map(u => u.prodi + ' ' + u.kelas))];
+    this.el.innerHTML = kepala({ crumb: ['Proses', 'Generate Jadwal', 'Semester 7 Reguler'], judul: 'Generate Jadwal — Semester 7 Reguler', desc: 'Semester 7 kelas Reguler kuliah Juni–Agustus (± 2 bulan). Jadwalnya disusun terpisah dari jadwal Reguler September–Januari.' }) +
+      '<div class="card card-b" style="max-width:860px">' + (d.smt !== 'Ganjil'
+        ? kosong('Semester 7 berada pada periode <b>Ganjil</b>. Periode yang sedang disusun: <b>' + esc(Dom.perLabel(per)) + '</b> — belum ada kelas semester 7.<br>Saat menyusun Ganjil berikutnya (mode persiapan), buka menu ini kembali untuk mengaktifkannya.', 'cal')
+        : '<div class="row" style="align-items:flex-start"><div class="ik-kotak">' + ic('cal') + '</div><div style="flex:1;min-width:260px"><b style="font-size:16px">Aktifkan jadwal khusus Semester 7 untuk ' + esc(Dom.perLabel(per)) + '</b>' +
+          '<p class="muted" style="margin:6px 0 10px">Kelas Semester 7 yang dipilih dikeluarkan dari Generate Jadwal Reguler dan disusun di sini (jam sesi &amp; ketersediaan dosen pola Reguler). Bentrok dosen hanya diperiksa di antara kelas Semester 7. Bila sudah ada jadwal tersimpan untuk kelas itu, posisinya ikut dipindahkan.</p>' +
+          '<div class="field"><label>Kelas yang ikut</label><div class="row gap-s">' + kelasR.map(k => '<label class="chk"><input type="checkbox" class="s7-kl" value="' + attr(k.Nama) + '" ' + (def.includes(k.Nama) || !def.length ? 'checked' : '') + '> ' + esc(k.Nama) + '</label>').join('') + '</div></div>' +
+          '<div class="help" style="margin:8px 0 12px">' + (rb7.length ? 'Rombel semester 7 saat ini: ' + esc(rb7.join(', ')) + ' (' + units7.length + ' MK).' : 'Belum ada MK semester 7 yang dicentang di Kurikulum — aktivasi tetap dapat dilakukan lebih dulu.') + '</div>' +
+          '<button class="btn btn-primary" data-a="s7Aktif">' + ic('check') + 'Aktifkan Semester 7 Reguler</button></div></div>') + '</div>';
+    App.savebar(this);
+  },
+  smt7Dialog(btn) {
+    const per = App.periode.disusun.key, cfg = Dom.smt7Cfg(per) || { kelas: [] }, kelasR = Dom.kelas().filter(k => k.Pola === 'Reguler');
+    Modal.buka({ title: 'Kelas Semester 7 Reguler', sub: Dom.perLabel(per), icon: 'cal', body: '<div class="stack"><div class="row gap-s">' + kelasR.map(k => '<label class="chk"><input type="checkbox" class="s7-kd" value="' + attr(k.Nama) + '" ' + (cfg.kelas.includes(k.Nama) ? 'checked' : '') + '> ' + esc(k.Nama) + '</label>').join('') + '</div><div class="help">Kelas yang dilepas kembali ke Generate Jadwal Reguler (posisi tersimpannya ikut dipindahkan).</div></div>',
+      foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('save') + 'Simpan</button>',
+      acts: { ok: async (b, e, m) => { const kls = $$('.s7-kd:checked', m.el).map(c => c.value); if (!kls.length) return toast('Pilih minimal satu kelas (atau gunakan Nonaktifkan).', 'warn'); if (await this.smt7Kirim(b, true, kls)) m.close(); } } });
+  },
+  async smt7Kirim(btn, aktif, kelas) {
+    const kirim = (pk) => api('smt7.atur', { aktif, kelas, base: pk ? undefined : { Jadwal: DB.ver.Jadwal } }, { silent: true });
+    let r = await denganSibuk(btn, 'Menyimpan…', () => kirim(false));
+    if (r.code === 'CONFLICT') r = await tanganiKonflik(r, () => kirim(true));
+    if (!r.success) { if (r.code !== 'CONFLICT') toast(r.message, 'err'); return false; }
+    ['Reguler', 'Smt7'].forEach(p => { if (this.st.kerja[p]) { this.st.kerja[p].map = null; this.st.kerja[p].kotor = false; } });
+    toast(r.message); this.render(); return true;
+  },
   acts: {
     hari(b) { this.st.hari = b.dataset.v; this.render(); },
+    batas() { BatasJadwal.dialog(this.st.pola === 'Hybrid' ? 'Hybrid' : 'Reguler'); },
+    s7Atur(b) { this.smt7Dialog(b); },
+    async s7Aktif(b) { const kls = $$('.s7-kl:checked', this.el).map(c => c.value); if (!kls.length) return toast('Pilih minimal satu kelas.', 'warn'); await this.smt7Kirim(b, true, kls); },
+    async s7Mati(b) {
+      if (this.isDirty() && !(await konfirmasi('Ada jadwal yang belum disimpan. Buang perubahan itu dan lanjutkan?', { danger: true, ok: 'Buang & lanjut' }))) return;
+      if (!(await konfirmasi('Nonaktifkan jadwal khusus Semester 7 untuk ' + esc(Dom.perLabel(App.periode.disusun.key)) + '?\nKelasnya kembali ke Generate Jadwal Reguler; posisi jadwal yang sudah tersimpan ikut dipindahkan (periksa bentrok di grid Reguler).', { ok: 'Nonaktifkan' }))) return;
+      await this.smt7Kirim(b, false, []);
+    },
     async generate(b) {
       const w = this.w(), pola = this.st.pola, per = App.periode.disusun.key;
       const units = Dom.units(per).filter(u => u.pola === pola), tanpa = units.filter(u => !u.dosen.length).length;
-      if (!units.length) return toast('Belum ada mata kuliah pola ' + pola + '. Isi Kurikulum & Realisasi terlebih dahulu.', 'warn');
+      if (!units.length) return toast('Belum ada mata kuliah ' + (pola === 'Smt7' ? 'Semester 7' : 'pola ' + pola) + '. Isi Kurikulum & Realisasi terlebih dahulu.', 'warn');
       const adaManual = [...w.map.values()].some(x => x.posisi === 'GRID');
       if (adaManual && !(await konfirmasi('Generate ulang akan menyusun kembali semua kartu yang <b>tidak terkunci</b>. Kartu terkunci tetap di tempatnya.' + (tanpa ? '\n\n' + tanpa + ' mata kuliah belum memiliki dosen dan akan ditaruh di luar grid.' : ''), { ok: 'Generate ulang', icon: 'zap' }))) return;
       const kunci = [...w.map.values()].filter(x => x.kunci && x.posisi === 'GRID').map(x => ({ RealisasiID: x.uid, Bagian: x.b, Hari: x.hari, Sesi: x.sesi }));
@@ -549,21 +656,21 @@ defPage('jadwal', {
       rombel.forEach(rb => grid.push([rb.prodi + ' Smt ' + rb.smt + ' ' + rb.kelas].concat(slots.map(sl => items.filter(x => x.posisi === 'GRID' && x.hari + '|' + x.sesi === sl.key && um.get(x.uid).rombel === rb.key).map(x => { const u = um.get(x.uid); return u.kur.NamaMK + ' — ' + Dom.dosenTeks(u); }).join('\n')))));
       const daftar = [['Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'SKS', 'Bagian', 'Hari', 'Sesi', 'Jam', 'Dosen', 'Gabung', 'Posisi', 'Kunci']];
       items.forEach(x => { const u = um.get(x.uid); if (!u) return; daftar.push([Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, u.sks, x.b + '/' + u.bagian, x.hari || '', x.sesi || '', x.hari ? Dom.jamSlot(pola, x.hari, x.sesi) : '', Dom.dosenTeks(u), u.gabung ? 'Ya' : '', x.posisi === 'GRID' ? 'Di grid' : 'Luar grid', x.kunci ? 'Ya' : '']); });
-      await Excel.tulis('Jadwal ' + pola + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: 'Grid ' + pola, rows: grid, lebar: [26].concat(slots.map(() => 30)) }, { nama: 'Daftar', rows: daftar, lebar: [24, 16, 5, 10, 36, 5, 7, 9, 5, 12, 34, 7, 10, 6] }]);
+      await Excel.tulis('Jadwal ' + Dom.polaLabel(pola) + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: 'Grid ' + (pola === 'Smt7' ? 'Smt7' : pola), rows: grid, lebar: [26].concat(slots.map(() => 30)) }, { nama: 'Daftar', rows: daftar, lebar: [24, 16, 5, 10, 36, 5, 7, 9, 5, 12, 34, 7, 10, 6] }]);
     },
     cetak() {
       const pola = this.st.pola, per = App.periode.disusun.key, w = this.siapkan();
       const entri = [...w.map.values()].filter(x => x.posisi === 'GRID').map(x => ({ RealisasiID: x.uid, Hari: x.hari, Sesi: x.sesi }));
       if (!entri.length) return toast('Grid masih kosong. Jalankan Generate Jadwal terlebih dahulu.', 'warn');
-      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + pola, sub: Dom.perLabel(per) + (w.kotor ? ' · draf belum disimpan' : ''), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH',
-        namaFile: 'Seluruh Jadwal ' + pola + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false,
+      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + Dom.polaLabel(pola), sub: Dom.perLabel(per) + (w.kotor ? ' · draf belum disimpan' : ''), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH',
+        namaFile: 'Seluruh Jadwal ' + Dom.polaLabel(pola) + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false,
         buat: (ctx) => [Doc.jadwalSeluruh(pola, per, ctx, { entri })], dok: { judul: 'Seluruh Jadwal ' + pola + ' ' + Dom.perLabel(per), ringkasan: { pola } } });
     }
   },
   ch: { prodi(t) { this.st.prodi = t.value; this.render(); }, smt(t) { this.st.smt = t.value; this.render(); }, warna(t) { this.st.warna = t.checked; this.render(); }, hlgb(t) { this.st.hlgb = t.checked; this.render(); } },
   async simpan(btn) {
     const hasil = [];
-    for (const pola of ['Reguler', 'Hybrid']) {
+    for (const pola of ['Reguler', 'Hybrid', 'Smt7']) {
       const w = this.st.kerja[pola]; if (!w || !w.kotor) continue;
       const entri = [...w.map.values()].map(x => ({ RealisasiID: x.uid, Bagian: x.b, Hari: x.hari || '', Sesi: x.sesi || '', Posisi: x.posisi === 'GRID' ? 'GRID' : 'LUAR', Kunci: x.kunci ? 'YA' : 'TIDAK' }));
       const kirim = (pk) => api('jadwal.simpan', { pola, entri, base: { Jadwal: DB.ver.Jadwal }, paksa: !!pk }, { silent: true });
@@ -619,7 +726,7 @@ defPage('ujian', {
       aksi: btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (this.isDirty() ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel" ' + (adaJ ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak" ' + (adaJ ? '' : 'disabled') + '>' + ic('printer') + 'Cetak (A4)</button><button class="btn btn-primary" data-a="generate" ' + (adaJ ? '' : 'disabled') + '>' + ic('zap') + 'Generate Ujian Otomatis</button>' });
     if (!adaJ) { this.el.innerHTML = head + this.pemilihPer() + '<div class="card card-b">' + kosong('<b>Generate Ujian aktif setelah Generate Jadwal disimpan.</b><br>Susun dan simpan jadwal perkuliahan ' + esc(Dom.perLabel(per)) + ' terlebih dahulu.<br><br><button class="btn btn-primary" data-a="nav" data-to="jadwal/reguler">' + ic('calplus') + 'Buka Generate Jadwal</button>', 'lock') + '</div>'; return; }
     const w = this.siapkan(), items = [...w.map.values()], pola = s.pola;
-    const nonTahfidz = Dom.units(per).filter(u => !u.tahfidz && Dom.jadwalGrid(per).has(u.id)), tahfidz = Dom.units(per).filter(u => u.tahfidz);
+    const nonTahfidz = Dom.units(per).filter(u => !u.tahfidz && u.pola !== 'Smt7' && Dom.jadwalGrid(per).has(u.id)), tahfidz = Dom.units(per).filter(u => u.tahfidz && u.pola !== 'Smt7');
     const sesiUtama = items.filter(x => x.pola === 'Reguler' && (um.get(x.uid) || {}).prodi !== 'IAT'), pctUtama = pct(sesiUtama.filter(x => +x.sesi <= 2).length, sesiUtama.length);
     const cek = Dom.periksa(items.map(x => ({ uid: x.uid, hari: x.hari, sesi: x.sesi, pola: x.pola })), per, null, true);
     const slots = Dom.ujianSlots(pola), itP = items.filter(x => x.pola === pola);
@@ -636,10 +743,10 @@ defPage('ujian', {
       kpi({ lb: 'Normalisasi SKS & Tahfidz', vl: tahfidz.length + '<small>MK tahfidz</small>', ic: 'filter', cls: 'orange', ft: 'Tidak masuk ujian tertulis · semua MK = 2 SKS' }) +
       kpi({ lb: 'Prioritas Sesi Utama', vl: pctUtama + '%', ic: 'clock', cls: 'ok', bar: pctUtama, barCls: 'ok', ft: 'Reguler & Ma\'had Aly di sesi 1–2' }) +
       kpi({ lb: 'Bentrok Penguji', vl: cek.bentrok, ic: cek.bentrok ? 'alert' : 'shield', cls: cek.bentrok ? 'err' : 'ok', ft: cek.bentrok ? 'Geser kartu bertanda merah' : 'Tidak ada bentrok' }) + '</div>' +
-      '<div class="card card-b" style="margin-bottom:14px"><div class="row"><div class="seg"><button data-a="pola" data-v="Reguler" class="' + (pola === 'Reguler' ? 'on' : '') + '">Pola Reguler &amp; Ma\'had Aly (Senin–Jumat)</button><button data-a="pola" data-v="Hybrid" class="' + (pola === 'Hybrid' ? 'on' : '') + '">Pola Hybrid (Jumat Sore–Sabtu)</button></div><span class="sp"></span>' +
+      '<div class="card card-b" style="margin-bottom:14px"><div class="row"><div class="seg"><button data-a="pola" data-v="Reguler" class="' + (pola === 'Reguler' ? 'on' : '') + '">Pola Reguler &amp; Ma\'had Aly (Senin–Jumat)</button><button data-a="pola" data-v="Hybrid" class="' + (pola === 'Hybrid' ? 'on' : '') + '">Pola Hybrid (Jumat Sore–Sabtu)</button></div>' + this.merahChip(per, pola) + '<span class="sp"></span>' +
       '<div class="legend">' + Dom.prodi().map(p => '<span><i style="background:' + p.Warna + ';border-radius:50%"></i>' + esc(p.Kode) + '</span>').join('') + '</div></div></div>' +
       '<div class="card" id="uj-root" data-gv="1"><div class="card-h"><h3>' + ic('grid') + 'Matriks Jadwal ' + (s.jenis === 'UTS' ? 'Ujian Tengah Semester' : 'Ujian Akhir Semester') + ' (Pola ' + pola + ')</h3><span class="sp"></span><span class="muted" style="font-size:12.5px">Standar durasi: 90 menit / sesi · seret kartu untuk mengubah</span>' + GridView.kontrol() + '</div>' +
-      '<div class="sg-wrap">' + (items.length ? GridJ.tabel({ slots, rombel, isi, kelas: 'warna' + GridView.kelas(), kartu }) : kosong('Belum ada jadwal ' + s.jenis + '. Tekan <b>Generate Ujian Otomatis</b>.', 'zap')) + '</div></div>' +
+      '<div class="sg-wrap">' + (items.length ? GridJ.tabel({ slots, rombel, isi, kelas: 'warna' + GridView.kelas(), kartu, merah: this.merah(per) }) : kosong('Belum ada jadwal ' + s.jenis + '. Tekan <b>Generate Ujian Otomatis</b>.', 'zap')) + '</div></div>' +
       '<div class="card" style="margin-top:16px"><div class="card-h"><h3>' + ic('book') + 'Jadwal Ujian Tahfidz &amp; Imtihan Syafahi (Di Luar Jadwal Tertulis)</h3><span class="badge orange">PRD 5.11 Dikecualikan</span><div class="sub">Mata kuliah tahfidz tidak dicantumkan dalam lembar ujian tertulis; pengujian dilakukan melalui setoran langsung.</div></div>' +
       '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Mata Kuliah</th><th>Kelas / Prodi</th><th>Beban SKS</th><th>Penguji</th><th>Status</th></tr></thead><tbody>' +
       (tahfidz.map(u => '<tr><td><b>' + esc(u.kur.NamaMK) + '</b>' + (u.kur.NamaArab ? '<div class="arab muted">' + esc(u.kur.NamaArab) + '</div>' : '') + '</td><td>' + esc(u.prodi + ' Smt ' + u.smt) + ' ' + badgeKelas(u.kelas) + '</td><td>' + u.sks + ' SKS (Praktik)</td><td>' + esc(Dom.dosenTeks(u) || '—') + '</td><td><span class="badge info dot">Terjadwal khusus</span></td></tr>').join('') || '<tr><td colspan="5" class="faint">Tidak ada mata kuliah tahfidz.</td></tr>') + '</tbody></table></div></div>' +
@@ -650,6 +757,13 @@ defPage('ujian', {
     if (!this._seret) { this._seret = true; Seret.pasang(this.el, { item: (k) => this.w().map.get(k), bolehJatuh: (it, t) => !t.luar && (um.get(it.uid) || {}).rombel === t.rb, alasanTolak: () => 'Kartu hanya dapat dipindah di baris kelasnya sendiri.', jatuh: (it, t) => this.jatuh(it, t), menu: (it, x, y) => this.menu(it, x, y) }); }
     GridView.terap(this.el); GridView.pulih(this.el, gul, 'uj|' + s.jenis + '|' + s.pola);
     App.savebar(this);
+  },
+  /** (v1.9) Hari merah (tanggal merah) per periode·jenis ujian — dihindari generator, tetap boleh diisi manual. */
+  merah(per) { const l = (Dom.setJson('UJIAN_MERAH', {}) || {})[per + '|' + this.st.jenis]; return new Set(Array.isArray(l) ? l : []); },
+  merahChip(per, pola) {
+    const m = this.merah(per), hari = pola === 'Hybrid' ? Dom.hariPola('Hybrid') : Dom.hariReg();
+    return '<div class="row gap-s uj-merah"><span class="lbl" title="Klik hari untuk menandai / melepas tanggal merah. Generate Ujian menghindari hari merah; kartu tetap bisa diseret ke sana (mis. ujian berupa tugas).">' + ic('cal', 'ic-sm') + ' TANGGAL MERAH:</span>' +
+      hari.map(h => '<button class="chip' + (m.has(h) ? ' merah on' : '') + '" data-a="merahTgl" data-v="' + attr(h) + '">' + esc(h) + '</button>').join('') + '</div>';
   },
   jatuh(it, t) {
     const w = this.w(), um = Dom.unitMap(this.per()), [hari, sesi] = t.slot.split('|'), u = um.get(it.uid);
@@ -666,6 +780,12 @@ defPage('ujian', {
   acts: {
     jenis(b) { this.st.jenis = b.dataset.v; this.render(); },
     perU(b) { this.st.per = b.dataset.v; this.render(); },
+    async merahTgl(b) {
+      const per = this.per(), m = this.merah(per), h = b.dataset.v;
+      if (m.has(h)) m.delete(h); else m.add(h);
+      const r = await denganSibuk(b, '', () => api('ujian.merah', { periode: per, jenis: this.st.jenis, hari: [...m] }));
+      if (r.success) { toast(r.message + (m.has(h) ? ' Generate ulang agar ujian dipindah dari hari itu; hari merah tetap bisa diisi manual.' : ''), 'info'); this.render(); }
+    },
     pola(b) { this.st.pola = b.dataset.v; this.render(); },
     async generate(b) {
       const w = this.w();

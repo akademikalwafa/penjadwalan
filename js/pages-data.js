@@ -466,6 +466,40 @@ defPage('kurikulum', {
     mk.forEach(k => { const p = tgl[k.DibukaPada]; const s = p && p.selesai ? p.selesai : '9999'; if (s > akhir) akhir = s; });
     return akhir < isoTgl() ? '' : 'Semester terakhir angkatan ini belum berakhir' + (akhir.startsWith('9999') ? ' (tanggal periode belum diatur).' : ' (' + fmtTgl(akhir) + ').');
   },
+  /** (v1.9) Tambah satu MK secara manual (tanpa Excel) — memakai jalur impor kurikulum yang sama (validasi & MK ganda dilewati). */
+  formTambahMK() {
+    const th = this.st.ang, kode = this.st.prodi, kelasL = Dom.kelasProdiAng(kode, th), aktif = Dom.angkatanAktif(), smtNow = Dom.semMhs(th, App.periode.disusun.key);
+    const smt0 = this.st.smt !== 'semua' ? this.st.smt : Math.max(1, Math.min(14, smtNow));
+    if (!kelasL.length) return toast('Tidak ada kelas yang dibuka untuk ' + kode + ' angkatan ' + th + '.', 'warn');
+    Modal.buka({ title: 'Tambah Mata Kuliah', sub: Dom.prodiNama(kode) + ' · Angkatan ' + th, icon: 'plus',
+      body: '<div class="stack"><div class="fgrid c2"><div class="field"><label>Kode MK *</label><input class="input mono" id="tm-kode" maxlength="20" placeholder="mis. ESY2405"></div>' +
+        '<div class="field"><label>Semester *</label><input class="input" id="tm-smt" type="number" min="1" max="14" value="' + attr(smt0) + '"></div></div>' +
+        '<div class="field"><label>Nama mata kuliah *</label><input class="input" id="tm-nama" maxlength="160"></div>' +
+        '<div class="field"><label>Nama Arab (opsional)</label><input class="input arab" dir="rtl" id="tm-arab" maxlength="200"></div>' +
+        '<div class="fgrid c2"><div class="field"><label>SKS *</label><input class="input" id="tm-sks" type="number" min="1" max="8" value="2"></div><div class="field" style="align-self:end"><label class="chk"><input type="checkbox" id="tm-th"> MK Tahfidz (2 dosen)</label></div></div>' +
+        '<div class="field"><label>Kelas</label><div class="row gap-s">' + kelasL.map(k => '<label class="chk"><input type="checkbox" class="tm-kl" value="' + attr(k.Nama) + '" checked> ' + esc(k.Nama) + '</label>').join('') + '</div></div>' +
+        '<div class="field"><label>Berlaku untuk</label><label class="radio-card"><input type="radio" name="tm-ck" value="ini" checked> <span><b>Angkatan ' + esc(th) + ' saja</b></span></label>' +
+        (aktif.length > 1 ? '<label class="radio-card"><input type="radio" name="tm-ck" value="semua"> <span><b>Semua angkatan aktif</b><small class="faint" style="display:block">' + esc(aktif.join(', ')) + ' — bila semua kelas dicentang, kelasnya mengikuti struktur prodi &amp; kelas tiap angkatan</small></span></label>' : '') + '</div>' +
+        '<div class="help">MK berkode sama yang sudah ada di kelas/angkatan itu dilewati (tidak digandakan). Setelah ditambahkan, centang MK untuk membukanya di ' + esc(Dom.perLabel(App.periode.disusun.key)) + '.</div></div>',
+      foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('plus') + 'Tambahkan</button>',
+      acts: { ok: async (b, e, m) => {
+        const v = (id) => ($('#' + id, m.el).value || '').trim(), kodeMK = v('tm-kode').toUpperCase().replace(/\s+/g, ''), nama = v('tm-nama'), smt = num(v('tm-smt'), 0), sks = num(v('tm-sks'), 0);
+        if (!kodeMK) return toast('Kode MK wajib diisi.', 'err');
+        if (!nama) return toast('Nama mata kuliah wajib diisi.', 'err');
+        if (!(smt >= 1 && smt <= 14 && smt === Math.floor(smt))) return toast('Semester harus 1–14.', 'err');
+        if (!(sks >= 1 && sks <= 8 && sks === Math.floor(sks))) return toast('SKS harus 1–8.', 'err');
+        const kls = $$('.tm-kl', m.el).filter(c => c.checked).map(c => c.value); if (!kls.length) return toast('Pilih minimal satu kelas.', 'err');
+        const semuaAng = (($('input[name="tm-ck"]:checked', m.el) || {}).value) === 'semua', semuaKelas = kls.length === kelasL.length;
+        const dasar = { Prodi: kode, Semester: smt, KodeMK: kodeMK, NamaMK: nama, NamaArab: v('tm-arab'), SKS: sks, Tahfidz: $('#tm-th', m.el).checked ? 'YA' : 'TIDAK' };
+        const rows = semuaKelas ? [dasar] : kls.map(kl => Object.assign({ Kelas: kl }, dasar));
+        const ada = DB.rows('Kurikulum').filter(k => k.Prodi === kode && String(k.KodeMK).toUpperCase() === kodeMK && (semuaAng ? aktif.includes(k.Angkatan) : k.Angkatan === th) && kls.includes(k.Kelas));
+        if (ada.length && !(await konfirmasi('Kode ' + esc(kodeMK) + ' sudah ada di ' + ada.length + ' baris (' + esc([...new Set(ada.map(k => k.Kelas + ' ' + k.Angkatan))].slice(0, 6).join(', ')) + '). Baris itu dilewati; lanjutkan untuk kelas/angkatan lainnya?', { ok: 'Lanjutkan' }))) return;
+        const r = await denganSibuk(b, 'Menambahkan…', () => api('kurikulum.import', Object.assign({ prodi: kode, rows, mode: 'lewati' }, semuaAng ? { angkatanList: aktif } : { angkatan: th })));
+        if (!r.success) return;
+        m.close(); this.render();
+        toast(r.data.ditambah ? r.data.ditambah + ' baris mata kuliah ' + kodeMK + ' ditambahkan' + (r.data.dilewati ? ' · ' + r.data.dilewati + ' sudah ada (dilewati)' : '') + '.' : 'Tidak ada baris baru — ' + kodeMK + ' sudah ada.', r.data.ditambah ? 'ok' : 'warn');
+      } } });
+  },
   /** (v1.7) Dialog Admin Utama: prodi & kelas yang dibuka untuk satu angkatan (Pengaturan KELAS_ANGKATAN). */
   strukturDialog(th) {
     if (!Sesi.admin()) return toast('Struktur prodi & kelas angkatan hanya dapat diatur Admin Utama.', 'warn');
@@ -586,6 +620,7 @@ defPage('kurikulum', {
     const terpilih = semua.filter(k => this.dipilih(k)), sksPilih = [...new Map(terpilih.map(k => [k.KodeMK, +k.SKS || 0])).values()].reduce((a, b) => a + b, 0);
     const terakhir = semua.reduce((a, k) => (k.DiubahPada > (a.DiubahPada || '') ? k : a), {});
     const status = (k) => {
+      if (k.Permanen === 'YA' && s.centang[k.ID] === false) return '<span class="badge err">' + ic('trash', 'ic-sm') + 'Dibatalkan · jadwalnya ikut dihapus</span> <span class="badge orange">Belum disimpan</span>';
       if (k.Permanen === 'YA') return '<span class="badge navy">' + ic('lock', 'ic-sm') + 'Terjadwal · permanen' + (k.DibukaPada && k.DibukaPada !== d.key ? ' (' + esc(Dom.perLabel(k.DibukaPada)) + ')' : '') + '</span>';
       if (this.dipilih(k)) return '<span class="badge ok">Sudah dipilih</span>' + (k.ID in s.centang ? ' <span class="badge orange">Belum disimpan</span>' : '');
       if (k.Dicentang === 'YA' && k.DibukaPada) return '<span class="badge info">Dibuka di ' + esc(Dom.perLabel(k.DibukaPada)) + '</span>';
@@ -610,7 +645,7 @@ defPage('kurikulum', {
           return '<tr class="' + (k.ID in s.centang ? 'kotor' : '') + '"><td class="num">' + (i + 1) + '</td><td><b>' + esc(k.Semester) + '</b></td><td class="mono">' + esc(k.KodeMK) + '</td><td style="min-width:200px"><b>' + esc(k.NamaMK) + '</b>' + (k.Tahfidz === 'YA' ? ' <span class="badge orange sq">Tahfidz</span>' : '') +
             (at && (at.SKS !== '' || at.NamaMK || at.KodePddikti) ? ' <span class="badge info sq" title="Aturan PDDIKTI: ' + attr([at.KodePddikti, at.NamaMK, at.SKS !== '' ? at.SKS + ' SKS' : ''].filter(Boolean).join(' · ')) + '">PDDIKTI' + (at.SKS !== '' ? ' ' + esc(at.SKS) + ' SKS' : '') + '</span>' : '') +
             (arsip ? '' : ' <span class="kur-aksi"><button class="icon-btn kur-ed" data-a="ubahMK" data-id="' + attr(k.ID) + '" title="Ubah nama / SKS / aturan PDDIKTI">' + ic('edit', 'ic-sm') + '</button>' + (this.alasanTakHapus(k) ? '' : '<button class="icon-btn kur-ed kur-hp" data-a="hapusMK" data-id="' + attr(k.ID) + '" title="Hapus MK ini dari kurikulum (tidak dipelajari)">' + ic('trash', 'ic-sm') + '</button>') + '</span>') + (k.NamaArab ? '<div class="arab muted" style="font-size:13px">' + esc(k.NamaArab) + '</div>' : '') + '</td>' +
-            '<td class="center"><b>' + esc(k.SKS) + '</b></td><td class="center"><input type="checkbox" class="chk-in" style="width:18px;height:18px;accent-color:var(--primary)" data-ch="cek" data-id="' + attr(k.ID) + '" ' + (on ? 'checked' : '') + ' ' + (perm || arsip ? 'disabled' : '') + ' title="' + (perm ? 'Sudah permanen — tidak dapat dibatalkan' : '') + '"></td><td class="nowrap">' + status(k) + '</td></tr>'; }).join('') ||
+            '<td class="center"><b>' + esc(k.SKS) + '</b></td><td class="center"><input type="checkbox" class="chk-in" style="width:18px;height:18px;accent-color:var(--primary)" data-ch="cek" data-id="' + attr(k.ID) + '" ' + (on ? 'checked' : '') + ' ' + ((perm && !this.bisaBatalPerm(k)) || arsip ? 'disabled' : '') + ' title="' + (perm ? (this.bisaBatalPerm(k) ? 'Permanen di ' + Dom.perLabel(d.key) + ' — Admin Utama dapat membatalkannya (jadwal & ujian MK ini ikut dihapus saat disimpan)' : k.DibukaPada === d.key ? 'Sudah permanen — hanya Admin Utama yang dapat membatalkan' : 'Sudah permanen — tidak dapat dibatalkan') : '') + '"></td><td class="nowrap">' + status(k) + '</td></tr>'; }).join('') ||
           '<tr><td colspan="' + (s.edit && !arsip ? 8 : 7) + '">' + kosong(mk.length ? 'Tidak ada MK pada filter ini.' : 'Belum ada mata kuliah. Gunakan Impor Kurikulum Prodi.', 'book') + '</td></tr>') + '</tbody></table></div>' +
         '<div class="bf"><span>Menampilkan ' + tampil.length + ' dari ' + mk.length + ' mata kuliah</span>' + (arsip ? '' : (s.edit ? '<button class="link-btn" style="color:var(--err)" data-a="delBox" data-v="' + attr(kl.Nama) + '" title="Tandai semua MK yang tampil (filter aktif) untuk dihapus">' + ic('trash', 'ic-sm') + 'Tandai hapus yang tampil</button>' : '') + '<button class="link-btn" data-a="resetBox" data-v="' + attr(kl.Nama) + '">Reset pilihan</button>') + '</div></div>';
     };
@@ -619,9 +654,9 @@ defPage('kurikulum', {
     this.el.innerHTML = '<div class="card card-b" style="margin-bottom:14px"><div class="row"><div style="flex:1;min-width:260px"><div class="crumb">Data ' + ic('right') + ' <a href="#/kurikulum">Kurikulum</a> ' + ic('right') + ' <a href="#/kurikulum/' + th + '">Angkatan ' + th + '</a> ' + ic('right') + ' ' + esc(p.Nama) + ' ' + ic('right') + ' <b>Matriks Mata Kuliah</b></div>' +
       '<h1 style="font-size:24px;font-weight:800">Matriks Mata Kuliah <span class="muted" style="font-weight:600">— Angkatan ' + th + ' (Semester ' + smtNow + ')</span></h1><div class="row gap-s" style="margin-top:6px"><span class="badge sq" style="background:color-mix(in srgb,' + p.Warna + ' 14%,transparent);color:' + p.Warna + '">' + esc(p.Nama) + '</span><span class="badge ok">' + ic('okc', 'ic-sm') + (arsip ? 'Angkatan diarsipkan — hanya lihat' : 'Kurikulum Aktif') + '</span><span class="badge info">' + esc(Dom.perLabel(d.key)) + '</span></div></div>' + this.stepper(3) + '</div></div>' +
       '<div class="card card-b" style="margin-bottom:14px"><div class="row">' + (nKotor ? '<span class="badge orange">' + ic('alert', 'ic-sm') + nKotor + ' perubahan belum disimpan</span>' : '<span class="badge ok">' + ic('okc', 'ic-sm') + 'Semua tersimpan</span>') + '<span class="muted" style="font-size:12.5px">Terakhir diperbarui: ' + esc(terakhir.DiubahPada ? fmtWaktu(terakhir.DiubahPada) + ' · ' + (terakhir.DiubahOleh || '') : '—') + '</span><span class="sp"></span>' +
-      (arsip ? '' : '<button class="btn' + (s.edit ? ' btn-accent' : '') + '" data-a="modeEdit">' + ic('edit') + (s.edit ? 'Selesai Edit' : 'Edit Nama & SKS') + '</button><button class="btn" data-a="import">' + ic('upload') + 'Impor Kurikulum Prodi</button>') + '<button class="btn" data-a="export">' + ic('download') + 'Export ke Excel</button>' + btnRefresh(false) + (arsip ? '' : '<button class="btn btn-primary" data-a="simpan" ' + (nKotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan Perubahan</button>') + '</div></div>' +
+      (arsip ? '' : '<button class="btn" data-a="tambahMK" title="Tambah satu mata kuliah tanpa berkas Excel">' + ic('plus') + 'Tambah MK</button><button class="btn' + (s.edit ? ' btn-accent' : '') + '" data-a="modeEdit">' + ic('edit') + (s.edit ? 'Selesai Edit' : 'Edit Nama & SKS') + '</button><button class="btn" data-a="import">' + ic('upload') + 'Impor Kurikulum Prodi</button>') + '<button class="btn" data-a="export">' + ic('download') + 'Export ke Excel</button>' + btnRefresh(false) + (arsip ? '' : '<button class="btn btn-primary" data-a="simpan" ' + (nKotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan Perubahan</button>') + '</div></div>' +
       (s.edit ? '<div class="alert warn">' + ic('edit') + '<div style="flex:1"><b>Mode edit mata kuliah:</b> ubah nama, nama Arab, SKS, semester, atau tanda tahfidz langsung di tabel (baris berubah ditandai oranye). Tekan <b>Simpan Perubahan</b>, lalu pilih cakupan: baris ini saja, semua angkatan aktif (kelas sama), atau semua kelas &amp; angkatan aktif prodi ini.' + (admin ? '' : ' SKS/semester MK permanen hanya dapat diubah Admin Utama.') + ' Centang kolom <b>' + ic('trash', 'ic-sm') + 'Hapus</b> untuk membuang MK yang tidak dipelajari (MK permanen atau yang punya riwayat perkuliahan terlindungi).</div></div>' : '') +
-      (s.tutupInfo || s.edit ? '' : '<div class="alert info">' + ic('info') + '<div style="flex:1"><b>Petunjuk Penyusunan Matriks:</b> Centang mata kuliah yang dibuka untuk semester yang sedang disusun, lalu klik <b>Simpan Perubahan</b> agar muncul di Realisasi Kurikulum. Klik ganda nomor semester untuk mencentang sekaligus semua mata kuliah semester itu. Mata kuliah yang telah berstatus <span class="badge navy">' + ic('lock', 'ic-sm') + 'permanen</span> terkunci otomatis.</div><button class="icon-btn" data-a="tutupInfo">' + ic('x') + '</button></div>') +
+      (s.tutupInfo || s.edit ? '' : '<div class="alert info">' + ic('info') + '<div style="flex:1"><b>Petunjuk Penyusunan Matriks:</b> Centang mata kuliah yang dibuka untuk semester yang sedang disusun, lalu klik <b>Simpan Perubahan</b> agar muncul di Realisasi Kurikulum. Klik ganda nomor semester untuk mencentang sekaligus semua mata kuliah semester itu. Mata kuliah yang telah berstatus <span class="badge navy">' + ic('lock', 'ic-sm') + 'permanen</span> terkunci otomatis' + (Sesi.admin() ? ' — Admin Utama tetap dapat membatalkan MK permanen semester ini dengan melepas centangnya (jadwal &amp; ujian MK itu ikut dihapus saat disimpan)' : '') + '. Tombol <b>Tambah MK</b> menambah mata kuliah satu per satu tanpa berkas Excel.</div><button class="icon-btn" data-a="tutupInfo">' + ic('x') + '</button></div>') +
       '<div class="card card-b" style="margin-bottom:14px"><div class="row"><span class="lbl">SEMESTER:</span><div class="semchips"><button data-a="smt" data-v="semua" class="' + (s.smt === 'semua' ? 'on' : '') + '">Semua</button>' + smtChips.map(x => '<button data-a="smt" data-dbl="smtAll" data-v="' + x + '" class="' + (String(s.smt) === String(x) ? 'on' : '') + (x === smtNow ? ' cur' : '') + '" title="Klik ganda: centang semua MK semester ' + x + '">' + x + '</button>').join('') + '</div><span class="sp"></span>' +
       '<div class="seg">' + [['semua', 'Semua', semua.length], ['belum', 'Belum Terjadwal', semua.filter(k => k.Permanen !== 'YA').length], ['sudah', 'Sudah Terjadwal', semua.filter(k => k.Permanen === 'YA').length]].map(x => '<button data-a="status" data-v="' + x[0] + '" class="' + (s.status === x[0] ? 'on' : '') + '">' + x[1] + ' <small>(' + x[2] + ')</small></button>').join('') + '</div>' +
       '<div class="input-ic" style="width:min(260px,100%)">' + ic('search') + '<input class="input" data-in="q" placeholder="Cari mata kuliah atau kode…" value="' + attr(s.q) + '"></div></div></div>' +
@@ -651,6 +686,7 @@ defPage('kurikulum', {
     hapusMK(b) { const k = DB.get('Kurikulum', 'ID', b.dataset.id); if (k) this.hapusSatu(b, k); },
     simpan(b) { this.simpan(b); },
     modeEdit() { this.st.edit = !this.st.edit; this.render(); },
+    tambahMK() { this.formTambahMK(); },
     ubahMK(b) { const k = DB.get('Kurikulum', 'ID', b.dataset.id); if (k) this.formUbahMK(k); },
     async export() {
       const th = this.st.ang, kode = this.st.prodi, rows = [['Prodi', 'Kelas', 'Semester', 'Kode MK', 'Nama MK', 'Nama Arab', 'SKS', 'Tahfidz', 'Dipilih', 'Status']];
@@ -680,8 +716,10 @@ defPage('kurikulum', {
     q: debounce(function (t) { this.st.q = t.value; this.render(); const i = $('[data-in="q"]', this.el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250),
     qprodi: debounce(function (t) { this.st.qProdi = t.value; this.render(); const i = $('[data-in="qprodi"]', this.el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 250)
   },
+  /** (v1.9) MK permanen semester yang sedang disusun boleh dibatalkan Admin Utama. */
+  bisaBatalPerm(k) { return k.Permanen === 'YA' && k.DibukaPada === App.periode.disusun.key && Sesi.admin() && !Dom.angkatanArsip().has(k.Angkatan); },
   setCek(k, on) {
-    if (k.Permanen === 'YA') return;
+    if (k.Permanen === 'YA' && !this.bisaBatalPerm(k)) return;
     const asli = k.Dicentang === 'YA' && k.DibukaPada === App.periode.disusun.key;
     if (on === asli) delete this.st.centang[k.ID]; else this.st.centang[k.ID] = on;
   },
@@ -794,7 +832,15 @@ defPage('kurikulum', {
     if (ubahMK.length) { if (!(await this.simpanMK(btn, ubahMK))) return false; this.st.ubahMK = {}; if (!Object.keys(this.st.centang).length) { this.render(); return true; } }
     const perubahan = Object.keys(this.st.centang).map(id => ({ id, centang: this.st.centang[id] }));
     if (!perubahan.length) return true;
-    const kirim = (pk) => api('kurikulum.simpan', { perubahan, base: { Kurikulum: DB.ver.Kurikulum }, paksa: !!pk }, { silent: true });
+    /* (v1.9) pembatalan MK permanen: konfirmasi + jumlah sesi jadwal yang ikut terhapus */
+    const batalP = perubahan.filter(p => !p.centang).map(p => DB.get('Kurikulum', 'ID', p.id)).filter(k => k && k.Permanen === 'YA');
+    if (batalP.length) {
+      const dk = App.periode.disusun.key, ids = new Set(batalP.map(k => k.ID)), rIds = new Set(DB.rows('Realisasi').filter(r => ids.has(r.KurikulumID) && r.TA + ' ' + r.Semester === dk).map(r => r.ID));
+      const nJ = DB.rows('Jadwal').filter(j => rIds.has(j.RealisasiID) && j.Posisi === 'GRID').length, nU = DB.rows('Ujian').filter(u => rIds.has(u.RealisasiID)).length;
+      if (!(await konfirmasi('Batalkan <b>' + batalP.length + ' MK permanen</b> di ' + esc(Dom.perLabel(dk)) + '?\n\n' + batalP.slice(0, 8).map(k => '• ' + esc(k.KodeMK + ' ' + k.NamaMK) + ' — ' + esc(k.Kelas) + ' ' + esc(k.Angkatan)).join('\n') + (batalP.length > 8 ? '\n• … dan ' + (batalP.length - 8) + ' lainnya' : '') +
+        '\n\nIkut dihapus: ' + nJ + ' sesi di jadwal tersimpan' + (nU ? ', ' + nU + ' jadwal ujian' : '') + ', serta pengampu di Realisasi. Setelah itu simpan ulang Generate Jadwal bila perlu.', { title: 'Batalkan MK permanen', danger: true, ok: 'Batalkan MK' }))) return false;
+    }
+    const kirim = (pk) => api('kurikulum.simpan', { perubahan, base: { Kurikulum: DB.ver.Kurikulum }, paksa: !!pk, batalPermanen: batalP.length ? true : undefined }, { silent: true });
     let r = await denganSibuk(btn, 'Menyimpan…', () => kirim(paksa));
     if (r.code === 'CONFLICT') r = await tanganiKonflik(r, () => kirim(true));
     if (!r.success) { if (r.code !== 'CONFLICT') toast(r.message, 'err'); return false; }
