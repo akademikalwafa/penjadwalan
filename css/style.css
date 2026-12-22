@@ -776,3 +776,23 @@ body.ada-sb #main { padding-bottom: 110px; }
 .kh-in { position: relative; }
 .kh-isi { position: absolute; border: 2px dashed #2563EB; background: rgba(37, 99, 235, .08); border-radius: 4px; pointer-events: none; }
 .kp-hal .kh-in { width: min(100%, calc(60vh * 210 / 297)); margin: 0 auto; }
+/* v1.10 · Generate Jadwal: sorot satu dosen (kartu ditebalkan, lainnya diredupkan) + ringkasan jeda */
+.legend .lg-ds { display: inline-flex; align-items: center; gap: 6px; border: 1px solid transparent; background: none; color: inherit; font: inherit; padding: 2px 7px; border-radius: 999px; cursor: pointer; }
+.legend .lg-ds:hover { background: var(--surface-2); }
+.legend .lg-ds.on { border-color: var(--primary); background: var(--primary-50); color: var(--primary); font-weight: 700; }
+#jg-root.sorot .sgc { transition: opacity .15s, filter .15s; }
+#jg-root.sorot .sgc:not(.on-sorot) { opacity: .2; filter: grayscale(.85); }
+#jg-root.sorot .sgc:not(.on-sorot):hover { opacity: .65; }
+#jg-root.sorot .sgc.on-sorot { border-width: 2px; border-left-width: 6px; border-color: var(--dc, var(--primary)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dc, var(--primary)) 35%, transparent), var(--shadow); }
+#jg-root.sorot .sgc.on-sorot .mk { font-weight: 800; }
+#jg-root.sorot .sgc.on-sorot .ds { font-weight: 700; color: var(--text); }
+#jg-root.sorot .sg.hl-gb .sgc.on-sorot.gab .ds { color: #fff; }
+.sorot-info { margin-bottom: 14px; border-left: 4px solid var(--primary); }
+.sorot-info .card-h { flex-wrap: wrap; gap: 6px 8px; }
+.so-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 8px; }
+.so-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.so-h > b { min-width: 52px; }
+.so-h.jeda { border-color: var(--warn-br); background: var(--warn-bg); }
+.so-s { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.so-c { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; font-weight: 700; font-size: 12px; padding: 3px 7px; border-radius: 7px; background: var(--primary-50); color: var(--primary); }
+.so-c small { font-weight: 500; font-size: 10px; color: var(--text-2); }

@@ -788,9 +788,11 @@ defPage('pengaturan', {
       '</div></div></div>' +
       '<div class="stack" style="min-width:0"><div class="card"><div class="card-h"><h3>' + ic('eye') + 'Pratinjau Kop (A4)</h3><span class="sp"></span>' + (this.isDirty() ? '<span class="badge orange">Belum disimpan</span>' : '<span class="badge ok">Tersimpan</span>') + '</div><div class="card-b"><div id="kop-pv" class="kop-pv">' + this.kopPratinjau() + '</div></div></div>' +
       '<div class="card"><div class="card-h"><h3>' + ic('layers') + 'Kop &amp; Tata Letak per Dokumen</h3></div><div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Dokumen</th><th class="center">Pakai kop</th><th>Tata letak</th><th class="right"></th></tr></thead><tbody>' +
-        jenis.map(j => { const t = Tata.nilai(j), sim = tata[j]; return '<tr><td><b>' + esc(Tata.SPEC[j].judul) + '</b></td><td class="center"><label class="switch"><input type="checkbox" data-ch="kopDok" data-v="' + j + '" ' + (t.kop ? 'checked' : '') + '><i></i></label></td>' +
-          '<td>' + (sim && Object.keys(sim).length ? '<span class="badge info">Disesuaikan</span>' : '<span class="badge">Bawaan aplikasi</span>') + '</td><td class="right">' + (sim && Object.keys(sim).length ? '<button class="btn btn-sm btn-ghost" data-a="tataReset" data-v="' + j + '">' + ic('refresh', 'ic-sm') + 'Reset</button>' : '') + '</td></tr>'; }).join('') +
-        '</tbody></table></div><div class="card-b"><span class="help">Lebar kolom, tinggi baris, dan baris kosong diatur langsung dari tombol <b>Tata Letak</b> di layar pratinjau cetak, lalu <b>Jadikan bawaan</b>.</span></div></div></div></div>';
+        /* (v1.10) jenis yang dipakai beberapa menu ditampilkan per menu (tata letak terpisah) */
+        jenis.flatMap(j => Tata.MENU[j] ? Tata.MENU[j].map(m => [j, m[0]]) : [[j, '']]).map(([j, m]) => { const k = Tata.kunci(j, m), t = Tata.nilai(j, null, m), stt = Tata.status(j, m);
+          return '<tr><td><b>' + esc(Tata.judul(j, m)) + '</b></td><td class="center"><label class="switch"><input type="checkbox" data-ch="kopDok" data-v="' + k + '" ' + (t.kop ? 'checked' : '') + '><i></i></label></td>' +
+          '<td>' + (stt === 'menu' ? '<span class="badge info">Disesuaikan' + (m ? ' (menu ini)' : '') + '</span>' : stt === 'bersama' ? '<span class="badge info" title="Penyesuaian lama yang dipakai bersama menu ' + attr(Tata.SPEC[j].judul) + ' lain">Disesuaikan (bersama)</span>' : '<span class="badge">Bawaan aplikasi</span>') + '</td><td class="right">' + (stt !== 'bawaan' ? '<button class="btn btn-sm btn-ghost" data-a="tataReset" data-v="' + k + '">' + ic('refresh', 'ic-sm') + 'Reset</button>' : '') + '</td></tr>'; }).join('') +
+        '</tbody></table></div><div class="card-b"><span class="help">Lebar kolom, tinggi baris, dan baris kosong diatur langsung dari tombol <b>Tata Letak</b> di layar pratinjau cetak, lalu <b>Jadikan bawaan</b>. Jadwal (per kelas / per dosen / seluruh) dan Daftar Hadir (mahasiswa / dosen) disimpan terpisah per menu.</span></div></div></div></div>';
   },
   kopBarisSimpan(list) { this.setNilai('KOP_BARIS', JSON.stringify(list.map(b => ({ teks: String(b.teks || '').slice(0, 150), ukuran: Math.max(5, Math.min(40, num(b.ukuran, 10))), tebal: !!b.tebal, miring: !!b.miring, arab: !!b.arab, warna: /^#[0-9a-f]{6}$/i.test(b.warna) ? b.warna : '#111827' })))); },
   /** Gambar → dataURL ≤ ~900 KB (PNG bila muat, selain itu JPEG). */
@@ -1146,8 +1148,8 @@ defPage('pengaturan', {
         acts: { ok: async (bb, e, m) => { const url = $('#kd-url', m.el).value.trim(); if (!url) return toast('Tempel tautan dokumen.', 'warn'); const r = await denganSibuk(bb, 'Memuat…', () => api('kop.dariDoc', { url })); if (r.success) { m.close(); toast(r.message, 'info'); this.kopPotong(r.data); } } } });
     },
     async tataReset(b) {
-      const j = b.dataset.v; if (!(await konfirmasi('Kembalikan tata letak <b>' + esc(Tata.SPEC[j].judul) + '</b> ke bawaan aplikasi?', { ok: 'Kembalikan' }))) return;
-      const r = await denganSibuk(b, '', () => api('cetak.tata', { jenis: j, nilai: null })); if (r.success) toast(r.message);
+      const { jenis: j, menu: m } = Tata.pisah(b.dataset.v); if (!(await konfirmasi('Kembalikan tata letak <b>' + esc(Tata.judul(j, m)) + '</b> ke bawaan aplikasi?', { ok: 'Kembalikan' }))) return;
+      const r = await denganSibuk(b, '', () => api('cetak.tata', { jenis: Tata.kunci(j, m), nilai: Tata.nilaiReset(j, m) })); if (r.success) toast(r.message);
     },
     async aset(b) {
       const f = await pilihBerkas('image/png,image/jpeg,image/webp'); if (!f) return;
@@ -1235,8 +1237,8 @@ defPage('pengaturan', {
     kopHal(t) { this.setNilai(t.dataset.k, String(Math.round(num(t.value, 20)))); this.render(); },
     kopMm(t) { this.setNilai('KOP_LOGO_MM', String(Math.round(num(t.value, 22)))); this.render(); },
     async kopDok(t) {
-      const j = t.dataset.v, nilai = Object.assign({}, (Dom.setJson('TATA_CETAK', {}) || {})[j] || {}, { kop: t.checked });
-      const r = await api('cetak.tata', { jenis: j, nilai }); if (r.success) toast((t.checked ? 'Kop ditampilkan pada ' : 'Kop disembunyikan pada ') + Tata.SPEC[j].judul + '.'); else t.checked = !t.checked;
+      const k = t.dataset.v, { jenis: j, menu: m } = Tata.pisah(k), nilai = Object.assign({}, (Dom.setJson('TATA_CETAK', {}) || {})[k] || {}, { kop: t.checked });
+      const r = await api('cetak.tata', { jenis: k, nilai }); if (r.success) toast((t.checked ? 'Kop ditampilkan pada ' : 'Kop disembunyikan pada ') + Tata.judul(j, m) + '.'); else t.checked = !t.checked;
     },
     ya(t) { this.setNilai(t.dataset.k, t.checked ? 'YA' : 'TIDAK'); this.render(); App.savebar(this); },
     tglPer(t) {

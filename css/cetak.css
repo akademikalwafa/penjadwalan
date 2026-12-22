@@ -452,3 +452,8 @@
 .dh .bawah .ttd { flex: none; width: 15em; text-align: center; font-size: .9em; }
 .dh .bawah .ttd .sp { height: 4.2em; }
 .dh .bawah.tanpa-cat { justify-content: flex-end; }
+/* v1.10 · kehadiran ujian: baris jam ujian di bawah tanggal + kolom INFO (khusus Hybrid) */
+.hu table.t tr.jmr th { font-weight: 700; font-size: .78em; padding: .22em .1em; white-space: nowrap; letter-spacing: .01em; }
+.hu table.t tr.jmr th.d0, .hu table.t tr.mkr th.d0 { border-left: 2px solid #000; }
+.hu table.t th.inf { font-size: .82em; letter-spacing: .04em; }
+.hu table.t td.inf { font-size: .78em; }
