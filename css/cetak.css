@@ -457,3 +457,39 @@
 .hu table.t tr.jmr th.d0, .hu table.t tr.mkr th.d0 { border-left: 2px solid #000; }
 .hu table.t th.inf { font-size: .82em; letter-spacing: .04em; }
 .hu table.t td.inf { font-size: .78em; }
+/* v1.11 · Cover Form Nilai Tahfidz (A4 tegak, latar krem + biru tua + emas) */
+.a4.cv { background: #FBF6EC; color: #1B2B4B; }
+.cv .cv-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.cv .cv-bg svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cv .a4-in { inset: 12mm 17mm 11mm; z-index: 1; gap: 1em; justify-content: space-between; font-family: 'Inter', Arial, sans-serif; color: #1B2B4B; }
+.cv .cv-ikon { align-self: center; width: 7em; height: 5em; flex: none; margin-bottom: -.35em; }
+.cv .cv-judul { text-align: center; font-family: Georgia, Cambria, 'Times New Roman', serif; font-weight: 700; font-size: 4.9em; line-height: 1.04; letter-spacing: -.01em; color: #1B2B4B; }
+.cv .cv-pita, .cv .cv-ajar, .cv .cv-orn { display: flex; align-items: center; gap: 1.1em; }
+.cv .cv-pita { margin-top: -.25em; }
+.cv .cv-garis { flex: 1 1 0; height: .15em; border-radius: 2px; background: #D4A64A; }
+.cv .cv-pil { flex: none; padding: .1em 1em .16em; border-radius: 999px; background: linear-gradient(180deg, #F7E2A6 0%, #E4B95C 100%); border: .12em solid #F9EAC0; box-shadow: 0 .08em .3em rgba(146, 104, 24, .28); font-family: Georgia, Cambria, serif; font-weight: 700; font-size: 3.6em; line-height: 1.14; color: #1B2B4B; }
+.cv .cv-dua { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2em; margin-top: 1.5em; }
+.cv .cv-kotak { position: relative; border: .14em solid #D4A64A; border-radius: 1em; background: #FFFDF8; padding: 2.2em 1em 1.1em; text-align: center; min-height: 8.8em; display: flex; flex-direction: column; justify-content: center; gap: .2em; }
+.cv .cv-kepala { position: absolute; top: -1.6em; left: .5em; right: .5em; display: flex; align-items: center; }
+.cv .cv-bulat { flex: none; width: 3.2em; height: 3.2em; border-radius: 50%; background: #1B2B4B; color: #fff; display: flex; align-items: center; justify-content: center; border: .2em solid #FBF6EC; position: relative; z-index: 1; }
+.cv .cv-bulat svg { width: 1.55em; height: 1.55em; stroke: #fff; }
+.cv .cv-label { background: #1B2B4B; color: #fff; font-weight: 600; font-size: 1.1em; line-height: 1.2; padding: .45em 1.1em .45em 1.5em; border-radius: 0 999px 999px 0; margin-left: -1.1em; white-space: nowrap; }
+.cv .cv-tgl { font-weight: 800; font-size: 2.05em; line-height: 1.22; color: #1B2B4B; }
+.cv .cv-kal { font-size: 1.1em; line-height: 1.4; color: #1B2B4B; padding: 0 .4em; }
+.cv .cv-batas { display: inline-block; margin-top: .35em; padding: .25em .9em .3em; border-radius: .55em; background: linear-gradient(180deg, #F7E2A6 0%, #E8C26E 100%); font-weight: 800; font-size: 1.45em; color: #1B2B4B; }
+.cv .cv-umum { display: flex; align-items: center; gap: 1em; border: .14em solid #D4A64A; border-radius: 1.5em; background: #F7EDD9; padding: .85em 1.5em; margin-top: .2em; }
+.cv .cv-umum .mg { width: 4.4em; height: 3.7em; flex: none; }
+.cv .cv-umum .bt { flex: none; width: .14em; align-self: stretch; background: #D4A64A; }
+.cv .cv-umum p { flex: 1; margin: 0; text-align: center; font-size: 1.1em; line-height: 1.45; color: #1F2937; }
+.cv .cv-umum b { color: #1B2B4B; font-weight: 800; }
+.cv .cv-mk { flex: 1 1 auto; min-height: 8em; max-height: 19em; margin-top: .4em; border: .2em solid #D4A64A; border-radius: 1.3em; background: #FFFEFB; padding: 1.2em 1.8em; display: flex; flex-direction: column; justify-content: center; box-shadow: 0 .1em .6em rgba(146, 104, 24, .12); }
+.cv .cv-mk ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .8em; }
+.cv .cv-mk li { display: flex; align-items: center; gap: .8em; font-weight: 600; font-size: 1.12em; line-height: 1.3; color: #111827; }
+.cv .cv-mk .ck { width: 1.75em; height: 1.75em; flex: none; }
+.cv .cv-mk em { font-style: normal; font-weight: 600; color: #8A6417; }
+.cv .cv-mk .kosong { text-align: center; color: #6B7280; font-style: italic; }
+.cv .cv-ajar { margin-top: .3em; }
+.cv .cv-ajar .lbl { flex: none; background: #1B2B4B; color: #fff; font-family: Georgia, Cambria, serif; font-weight: 700; font-size: 1.45em; line-height: 1.2; padding: .32em 2.1em; border-radius: .75em; }
+.cv .cv-nama { align-self: center; min-width: 78%; max-width: 100%; text-align: center; border: .14em solid #1B2B4B; border-radius: 999px; background: #FFFDF8; padding: .4em 1.8em .45em; font-family: Georgia, Cambria, serif; font-weight: 700; font-size: 2em; line-height: 1.2; color: #1B2B4B; margin-top: -.2em; }
+.cv .cv-orn { margin-top: .1em; padding: 0 4em; }
+.cv .cv-orn svg { width: 2.3em; height: 2.3em; flex: none; }

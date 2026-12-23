@@ -673,7 +673,7 @@ const Doc = {
       Array.from({ length: nPolos }, () => '<tr class="kos"><td></td><td></td>' + kos + '</tr>').join('');
     const html = this.kop(t) +
       '<div class="nt-ttl"><div>NILAI ' + (ujian === 'UAS' ? 'UJIAN AKHIR SEMESTER' : 'UJIAN TENGAH SEMESTER') + ' ' + esc(p.smt.toUpperCase()) + '</div><div>TAHUN AKADEMIK ' + esc(p.ta) + '</div>' +
-        '<div>PRODI ' + esc(Dom.prodiNama(lb.prodi).toUpperCase()) + ' SEMESTER ' + lb.smt + '</div><div>MATA KULIAH ' + esc(judulMK.toUpperCase()) + '</div></div>' +
+        '<div>PRODI ' + esc(Dom.prodiNama(lb.prodi).toUpperCase()) + ' SEMESTER ' + lb.smt + ((lb.kelas || []).length ? ' - ' + esc(lb.kelas.join(' & ').toUpperCase()) : '') + '</div><div>MATA KULIAH ' + esc(judulMK.toUpperCase()) + '</div></div>' +
       '<div class="nt-ds">DOSEN PENGAMPU : ' + esc(lb.dosen || '……………………………………') + '</div>' +
       '<table class="t' + (t.putus === false ? ' solid' : '') + '" style="--rh:' + num(t.baris, 1.75) + 'em"><colgroup><col style="width:' + w('no') + '"><col style="width:' + w('nama') + '">' + Array.from({ length: nK }, () => '<col style="width:' + w('nilai', nK) + '">').join('') + '</colgroup>' +
         '<thead><tr><th rowspan="3">No</th><th rowspan="3">Nama Mahasiswa</th><th colspan="' + nK + '">' + ujian + '</th></tr><tr>' + komp.map(k => th(k.label)).join('') + th(labelTotal) + '</tr>' +
@@ -681,9 +681,71 @@ const Doc = {
       '<div class="nt-ttd"><div>Dosen Pengampu,<div class="sp"></div>' + esc(lb.dosen || '(……………………………)') + '</div><div>' + esc(pj.jabatan || 'PJ Alquran') + ',<div class="sp"></div>' + esc(pj.nama || '(……………………………)') + '</div></div>' +
       (t.qr !== false ? '<div class="nt-f">' + this.vbox(kode, 'Lembar nilai ' + ujian + ' Tahfidz') + '</div>' : '');
     const jkT = f.jk === 'L' ? ' (Laki-laki)' : f.jk === 'P' ? ' (Perempuan)' : '';
-    return { judul: Dom.prodiNama(lb.prodi) + ' · Smt ' + lb.smt + jkT, nama: 'Nilai ' + ujian + ' Tahfidz ' + lb.prodi + ' Smt ' + lb.smt + ' Angkatan ' + lb.angkatan + jkT + ' — ' + Dom.perLabel(perKey).replace('/', '-'),
+    const klsT = (lb.kelas || []).length ? ' ' + lb.kelas.join('+') : '';
+    return { judul: Dom.prodiNama(lb.prodi) + ' · Smt ' + lb.smt + klsT + jkT, nama: 'Nilai ' + ujian + ' Tahfidz ' + lb.prodi + ' Smt ' + lb.smt + klsT + ' Angkatan ' + lb.angkatan + jkT + ' — ' + Dom.perLabel(perKey).replace('/', '-'),
       halaman: [Cetak.halaman(html, f.orient === 'landscape', 'nt', { fs: 11.5, min: 6 })],
-      dok: { kode, jenis: 'NILAI_TAHFIDZ', judul: 'Nilai ' + ujian + ' Tahfidz — ' + Dom.prodiNama(lb.prodi) + ' Semester ' + lb.smt + jkT, ringkasan: { prodi: Dom.prodiNama(lb.prodi), angkatan: lb.angkatan, semester: lb.smt, dosen: lb.dosen, jumlah: lb.mhs.length + ' mahasiswa' + jkT } } };
+      dok: { kode, jenis: 'NILAI_TAHFIDZ', judul: 'Nilai ' + ujian + ' Tahfidz — ' + Dom.prodiNama(lb.prodi) + ' Semester ' + lb.smt + klsT + jkT, ringkasan: { prodi: Dom.prodiNama(lb.prodi), angkatan: lb.angkatan, semester: lb.smt, kelas: (lb.kelas || []).join(', '), dosen: lb.dosen, jumlah: lb.mhs.length + ' mahasiswa' + jkT } } };
+  },
+
+  /* ---------- (v1.11) Cover Form Nilai Tahfidz — A4 tegak berlatar penuh, satu halaman per dosen ---------- */
+  /** Rentang tanggal: "22 – 26 Desember 2026", "28 November – 3 Desember 2026", "28 Desember 2026 – 1 Januari 2027". */
+  rentangTgl(a, b) {
+    const d1 = tgl(a), d2 = tgl(b), f = (d) => d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear();
+    if (!d1 && !d2) return ''; if (!d1 || !d2 || +d1 === +d2) return f(d1 || d2);
+    if (d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth()) return d1.getDate() + ' – ' + f(d2);
+    if (d1.getFullYear() === d2.getFullYear()) return d1.getDate() + ' ' + BULAN[d1.getMonth()] + ' – ' + f(d2);
+    return f(d1) + ' – ' + f(d2);
+  },
+  /** Teks biasa dengan penanda **tebal**. */
+  tebalkan(teks) { return esc(teks || '').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); },
+  coverPola(ox, oy, arahX, arahY, jari) {
+    let g = '';
+    for (let i = 0; i <= 10; i++) for (let j = 0; j <= 10; j++) {
+      const dx = i * 10.5, dy = j * 10.5, d = Math.hypot(dx, dy); if (d > jari) continue;
+      const cx = (ox + arahX * dx).toFixed(1), cy = (oy + arahY * dy).toFixed(1), r = 4.2, op = (0.6 * (1 - d / jari)).toFixed(2);
+      g += '<g opacity="' + op + '"><rect x="' + (cx - r).toFixed(1) + '" y="' + (cy - r).toFixed(1) + '" width="8.4" height="8.4"/><rect x="' + (cx - r).toFixed(1) + '" y="' + (cy - r).toFixed(1) + '" width="8.4" height="8.4" transform="rotate(45 ' + cx + ' ' + cy + ')"/><circle cx="' + cx + '" cy="' + cy + '" r="1.6"/></g>';
+    }
+    return '<g fill="none" stroke="#D8C397" stroke-width=".32">' + g + '</g>';
+  },
+  /** Lapisan latar (di luar area isi): motif geometris, lengkung biru tua bergaris emas, siluet masjid & bulan sabit. */
+  coverLatar() {
+    const masjid = '<g transform="translate(146 56) scale(.31)" fill="#E6D1A2" opacity=".7"><path d="M70 120V80c0-18 13-29 30-41 17 12 30 23 30 41v40z"/><rect x="98.6" y="24" width="2.8" height="16"/><circle cx="100" cy="22" r="3.2"/>' +
+      '<path d="M38 120V96c0-9 7-15 16-20 9 5 16 11 16 20v24zM130 120V96c0-9 7-15 16-20 9 5 16 11 16 20v24z"/><path d="M16 120V50h10v70zM15 50l6-22 6 22zM174 120V50h10v70zM173 50l6-22 6 22z"/><rect x="10" y="112" width="180" height="8"/></g>';
+    return '<div class="cv-bg"><svg viewBox="0 0 210 297" width="100%" height="100%" preserveAspectRatio="none">' +
+      this.coverPola(0, 0, 1, 1, 92) + this.coverPola(210, 297, -1, -1, 70) + masjid +
+      '<path d="M180 47a6.5 6.5 0 1 0 6.5 9.4 5 5 0 1 1-6.5-9.4z" fill="#D9A441" opacity=".9"/>' +
+      '<path d="M142 0H210V46C196 25 172 8 142 0Z" fill="#1B2B4B"/><path d="M133 0C167 8 193 27 210 53" fill="none" stroke="#D4A64A" stroke-width="1.2"/>' +
+      '<path d="M0 244C12 268 36 288 70 297H0Z" fill="#1B2B4B"/><path d="M0 235C14 263 42 287 80 297" fill="none" stroke="#D4A64A" stroke-width="1.2"/></svg></div>';
+  },
+  ikonQuran() {
+    const sinar = [-62, -31, 0, 31, 62].map(a => '<rect x="57.5" y="0" width="5" height="15" rx="2.5" transform="rotate(' + a + ' 60 46)"/>').join('');
+    return '<svg class="cv-ikon" viewBox="0 0 120 86"><g fill="#D9A441">' + sinar + '</g><g fill="#FFFDF8" stroke="#1B2B4B" stroke-width="4.2" stroke-linejoin="round" stroke-linecap="round">' +
+      '<path d="M60 36C48 28 31 26 15 30V72C31 68 48 70 60 78C72 70 89 68 105 72V30C89 26 72 28 60 36Z"/><path d="M60 36V78"/></g>' +
+      '<g fill="none" stroke="#1B2B4B" stroke-width="2.6" stroke-linecap="round"><path d="M25 41C34 39 43 40 51 44M25 50C34 48 43 49 51 53M25 59C34 57 43 58 51 62M95 41C86 39 77 40 69 44M95 50C86 48 77 49 69 53M95 59C86 57 77 58 69 62"/></g>' +
+      '<path d="M8 76C30 72 47 74 60 83C73 74 90 72 112 76" fill="none" stroke="#1B2B4B" stroke-width="4.2" stroke-linecap="round"/></svg>';
+  },
+  coverTahfidz(x, perKey, o, ctx) {
+    o = o || {}; const kode = (ctx && ctx.kode) || Cetak.kode('CVT');
+    const rentang = this.rentangTgl(o.mulai, o.selesai), batas = tgl(o.batas), batasT = batas ? batas.getDate() + ' ' + BULAN[batas.getMonth()] + ' ' + batas.getFullYear() : '……………………';
+    const tglHtml = rentang ? esc(rentang).replace(' – ', ' –<br>') : '……………… –<br>………………';
+    const cek = '<svg class="ck" viewBox="0 0 26 26"><circle cx="13" cy="13" r="12" fill="#D9A441" stroke="#E9C77A" stroke-width="1"/><path d="M7.6 13.4l3.6 3.6 7.4-7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const mg = '<svg class="mg" viewBox="0 0 66 56"><path d="M12 19L38 6V48L12 35Z" fill="#1B2B4B"/><path d="M4 19h9v16H8a4 4 0 0 1-4-4z" fill="#1B2B4B"/><path d="M15 35l4 15h7l-3-14z" fill="#1B2B4B"/><ellipse cx="38" cy="27" rx="4.5" ry="21" fill="#D9A441"/>' +
+      '<g stroke="#D9A441" stroke-width="3.2" stroke-linecap="round"><path d="M48 15l9-6M50 27h11M48 39l9 6"/></g></svg>';
+    const orn = '<svg viewBox="0 0 30 30"><g fill="none" stroke="#C9973A" stroke-width="1.6"><rect x="7" y="7" width="16" height="16"/><rect x="7" y="7" width="16" height="16" transform="rotate(45 15 15)"/><circle cx="15" cy="15" r="3.6"/></g></svg>';
+    const mk = x.mk.map(m => '<li>' + cek + '<span>' + esc(m.mk) + ' — ' + esc(Dom.prodiNama(m.prodi)) + ' · Semester ' + m.smt + ' ' + esc(m.kelas) + (o.putra && m.peran ? ' <em>(' + (m.peran === 'L' ? 'Putra' : 'Putri') + ')</em>' : '') + '</span></li>').join('');
+    const html = this.ikonQuran() +
+      '<div class="cv-judul">' + esc(o.judul1 || 'Ujian Tahfidz') + '</div>' +
+      '<div class="cv-pita"><span class="cv-garis"></span><span class="cv-pil">' + esc(o.judul2 || 'Al-Qur’an') + '</span><span class="cv-garis"></span></div>' +
+      '<div class="cv-dua"><div class="cv-kotak"><div class="cv-kepala"><span class="cv-bulat">' + ic('cal') + '</span><span class="cv-label">' + esc(o.label1 || 'Pelaksanaan Ujian :') + '</span></div><div class="cv-tgl">' + tglHtml + '</div></div>' +
+        '<div class="cv-kotak"><div class="cv-kepala"><span class="cv-bulat">' + ic('filetext') + '</span><span class="cv-label">' + esc(o.label2 || 'Pengumpulan Form Nilai :') + '</span></div><div class="cv-kal">' + esc(o.kalimat || '') + '</div><div><span class="cv-batas">tanggal ' + esc(batasT) + '.</span></div></div></div>' +
+      (String(o.pengumuman || '').trim() ? '<div class="cv-umum">' + mg + '<span class="bt"></span><p>' + this.tebalkan(o.pengumuman) + '</p></div>' : '') +
+      '<div class="cv-mk">' + (x.mk.length ? '<ul>' + mk + '</ul>' : '<div class="kosong">Belum ada mata kuliah Tahfidz di Realisasi Kurikulum</div>') + '</div>' +
+      '<div class="cv-ajar"><span class="cv-garis"></span><span class="lbl">' + esc(o.labelPengajar || 'Pengajar :') + '</span><span class="cv-garis"></span></div>' +
+      '<div class="cv-nama">' + esc(x.nama) + '</div>' +
+      '<div class="cv-orn"><span class="cv-garis"></span>' + orn + '<span class="cv-garis"></span></div>';
+    return { judul: x.nama, nama: 'Cover Form Nilai Tahfidz — ' + x.nama + ' — ' + Dom.perLabel(perKey).replace('/', '-'),
+      halaman: [Cetak.halaman(html, false, 'cv', { fs: 12.5, min: 6, luar: this.coverLatar() })],
+      dok: { kode, jenis: 'COVER_TAHFIDZ', judul: 'Cover Form Nilai Tahfidz — ' + x.nama, ringkasan: { dosen: x.nama, jumlah: x.mk.length + ' MK Tahfidz', pelaksanaan: rentang || '-', batas: batas ? batasT : '-' } } };
   },
 
   /* ---------- Kehadiran Ujian (v1.3): kolom per hari ujian, MK + dosen di kepala kolom ---------- */

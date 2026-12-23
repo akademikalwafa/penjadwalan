@@ -513,13 +513,17 @@ defPage('cetak-tahfidz', {
     }
     return { ids: list, teks: list.map(nm).join(' / '), asal: '' };
   },
+  /** (v1.11) Satu lembar per prodi · angkatan · kelas — judul memuat kelas, dosen otomatis sesuai MK Tahfidz kelas itu. */
   lembar(per) {
-    const s = this.st, ang = this.angPilih(), out = [];
+    const s = this.st, ang = this.angPilih(), out = [], urutK = (a, b) => num(Dom.kelasObj(a).Urutan, 99) - num(Dom.kelasObj(b).Urutan, 99) || String(a).localeCompare(String(b));
     this.prodiPilih().forEach(p => ang.forEach(th => {
-      const mhs = Dom.mhsAktif().filter(m => m.Cocok === 'YA' && m.Prodi === p.Kode && m.Angkatan === String(th) && this.kelasOk(m.Kelas) && (!s.jk || m.JK === s.jk)).sort((a, b) => norm(a.Nama).localeCompare(norm(b.Nama)));
-      if (!mhs.length) return;
-      const key = p.Kode + '|' + th, kelasSet = new Set(mhs.map(m => m.Kelas)), auto = this.dosenAuto(per, p.Kode, th, kelasSet), pilih = s.dosen[key];
-      out.push({ key, prodi: p.Kode, angkatan: String(th), smt: Dom.semMhs(th, per), mhs, kelas: [...kelasSet], auto, dosenId: pilih || '', dosen: pilih ? Dom.dosenNama(pilih) : auto.teks });
+      const semua = Dom.mhsAktif().filter(m => m.Cocok === 'YA' && m.Prodi === p.Kode && m.Angkatan === String(th) && this.kelasOk(m.Kelas) && (!s.jk || m.JK === s.jk));
+      [...new Set(semua.map(m => m.Kelas))].sort(urutK).forEach(k => {
+        const mhs = semua.filter(m => m.Kelas === k).sort((a, b) => norm(a.Nama).localeCompare(norm(b.Nama)));
+        if (!mhs.length) return;
+        const key = p.Kode + '|' + th + '|' + k, auto = this.dosenAuto(per, p.Kode, th, new Set([k])), pilih = s.dosen[key];
+        out.push({ key, prodi: p.Kode, angkatan: String(th), smt: Dom.semMhs(th, per), mhs, kelas: [k], auto, dosenId: pilih || '', dosen: pilih ? Dom.dosenNama(pilih) : auto.teks });
+      });
     }));
     return out;
   },
@@ -528,9 +532,9 @@ defPage('cetak-tahfidz', {
     const aktif = Dom.angkatanAktif(), angSel = new Set(this.angPilih()), prSel = new Set(this.prodiPilih().map(p => p.Kode));
     const kelasMhs = [...new Set(Dom.mhsAktif().map(m => m.Kelas).filter(Boolean))].sort((a, b) => num(Dom.kelasObj(a).Urutan, 99) - num(Dom.kelasObj(b).Urutan, 99));
     const total = x.komponen.reduce((a, k) => a + num(k.bobot, 0), 0), dsn = Dom.dosen();
-    this.el.innerHTML = kepala({ crumb: ['Cetak', 'Cetak Penilaian Tahfidz'], judul: 'Cetak Penilaian Tahfidz', desc: 'Lembar nilai ujian Tahfidz Al-Qur\'an satu lembar A4 per program studi · angkatan (semester). Saring menurut jenis kelamin dan tahun angkatan yang ingin dicetak.',
+    this.el.innerHTML = kepala({ crumb: ['Cetak', 'Cetak Penilaian Tahfidz'], judul: 'Cetak Penilaian Tahfidz', desc: 'Lembar nilai ujian Tahfidz Al-Qur\'an satu lembar A4 per program studi · angkatan (semester) · kelas. Saring menurut jenis kelamin dan tahun angkatan yang ingin dicetak.',
         aksi: App.perToggle() + btnRefresh(false) + '<button class="btn" data-a="excel" ' + (terpilih.length ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-primary" data-a="cetak" ' + (terpilih.length ? '' : 'disabled') + '>' + ic('printer') + 'Cetak ' + terpilih.length + ' Lembar Terpilih</button>' }) +
-      '<div class="kpis">' + kpi({ lb: 'Lembar Nilai', vl: terpilih.length + '<small>dari ' + list.length + ' lembar</small>', ic: 'filetext', ft: '1 lembar = 1 prodi · 1 angkatan' }) + kpi({ lb: 'Peserta', vl: terpilih.reduce((a, l) => a + l.mhs.length, 0) + '<small>' + (s.jk === 'L' ? 'mahasiswa' : s.jk === 'P' ? 'mahasiswi' : 'mahasiswa/i') + '</small>', ic: 'users' }) +
+      '<div class="kpis">' + kpi({ lb: 'Lembar Nilai', vl: terpilih.length + '<small>dari ' + list.length + ' lembar</small>', ic: 'filetext', ft: '1 lembar = 1 prodi · 1 angkatan · 1 kelas' }) + kpi({ lb: 'Peserta', vl: terpilih.reduce((a, l) => a + l.mhs.length, 0) + '<small>' + (s.jk === 'L' ? 'mahasiswa' : s.jk === 'P' ? 'mahasiswi' : 'mahasiswa/i') + '</small>', ic: 'users' }) +
         kpi({ lb: 'Ujian', vl: s.ujian + '<small>' + esc(Dom.perLabel(per)) + '</small>', ic: 'clipboard' }) + kpi({ lb: 'Bobot Total', vl: (Math.round(total * 100) / 100) + '<small>' + x.komponen.length + ' komponen</small>', ic: 'award', cls: Math.abs(total - 100) < 0.001 ? 'ok' : 'orange', ft: Math.abs(total - 100) < 0.001 ? 'Sesuai 100' : 'Periksa: jumlah bobot bukan 100' }) + '</div>' +
       '<div class="grid2"><div class="card"><div class="card-h"><h3>' + ic('filter') + 'Filter Peserta</h3><span class="sp"></span><button class="link-btn" data-a="resetF">Reset</button></div><div class="card-b stack">' +
         '<div class="field"><label>Jenis kelamin</label>' + jkSeg(s.jk) + '</div>' +
@@ -571,14 +575,15 @@ defPage('cetak-tahfidz', {
     await denganSibuk(btn, 'Menyusun…', async () => {
       await Lib.xlsx();
       const sheets = l.map(lb => {
-        const rows = [['NILAI ' + (s.ujian === 'UAS' ? 'UJIAN AKHIR SEMESTER' : 'UJIAN TENGAH SEMESTER') + ' ' + p.smt.toUpperCase()], ['TAHUN AKADEMIK ' + p.ta], ['PRODI ' + Dom.prodiNama(lb.prodi).toUpperCase() + ' SEMESTER ' + lb.smt], ['MATA KULIAH ' + String(x.judulMK || '').toUpperCase()], [],
+        const rows = [['NILAI ' + (s.ujian === 'UAS' ? 'UJIAN AKHIR SEMESTER' : 'UJIAN TENGAH SEMESTER') + ' ' + p.smt.toUpperCase()], ['TAHUN AKADEMIK ' + p.ta], ['PRODI ' + Dom.prodiNama(lb.prodi).toUpperCase() + ' SEMESTER ' + lb.smt + (lb.kelas.length ? ' - ' + lb.kelas.join(' & ').toUpperCase() : '')], ['MATA KULIAH ' + String(x.judulMK || '').toUpperCase()], [],
           ['DOSEN PENGAMPU : ' + (lb.dosen || '')], ['No', 'Nama Mahasiswa', s.ujian].concat(Array.from({ length: nK - 1 }, () => '')), ['', ''].concat(komp.map(k => k.label)).concat([x.labelTotal]), ['', ''].concat(komp.map(k => num(k.bobot, 0))).concat([tot])];
         const r0 = rows.length;
         lb.mhs.forEach((m, i) => { const r = r0 + i + 1; rows.push([i + 1, m.Nama].concat(komp.map(() => '')).concat([{ t: 'n', f: 'IF(COUNT(' + kol(2) + r + ':' + kol(1 + komp.length) + r + ')=0,"",SUM(' + kol(2) + r + ':' + kol(1 + komp.length) + r + '))' }])); });
         rows.push([], ['Dosen Pengampu,', '', x.pj.jabatan + ','], [], [], [lb.dosen || '', '', x.pj.nama || '']);
         const merge = [0, 1, 2, 3, 5].map(r => ({ s: { r, c: 0 }, e: { r, c: 1 + nK } })).concat([{ s: { r: 6, c: 0 }, e: { r: 8, c: 0 } }, { s: { r: 6, c: 1 }, e: { r: 8, c: 1 } }, { s: { r: 6, c: 2 }, e: { r: 6, c: 1 + nK } }]);
-        return { nama: lb.prodi + ' Smt ' + lb.smt + ' ' + lb.angkatan, rows, merge, lebar: [5, 38].concat(Array.from({ length: nK }, () => 14)) };
+        return { nama: lb.prodi + ' Smt ' + lb.smt + ' ' + (lb.kelas[0] || lb.angkatan), rows, merge, lebar: [5, 38].concat(Array.from({ length: nK }, () => 14)) };
       });
+      const dipakai = {}; sheets.forEach(sh => { let n = String(sh.nama).slice(0, 28), k = n, i = 2; while (dipakai[k.toLowerCase()]) k = n + ' ' + i++; dipakai[k.toLowerCase()] = 1; sh.nama = k; });
       await Excel.tulis('Nilai ' + s.ujian + ' Tahfidz' + (s.jk === 'L' ? ' Laki-laki' : s.jk === 'P' ? ' Perempuan' : '') + ' — ' + Dom.perLabel(per).replace('/', '-'), sheets);
     });
   },
@@ -615,6 +620,91 @@ defPage('cetak-tahfidz', {
       const el = $('#nt-total', this.el); if (el) el.textContent = Math.round(this.isi().komponen.reduce((a, x) => a + num(x.bobot, 0), 0) * 100) / 100;
     }
   }
+});
+
+/* =====================================================================
+   (v1.11) COVER FORM NILAI TAHFIDZ — satu halaman A4 per dosen pengampu MK Tahfidz.
+   Tanggal pelaksanaan & batas pengumpulan diisi manual; daftar MK Tahfidz yang
+   diampu terisi otomatis dari Realisasi Kurikulum. Isian bawaan disimpan di
+   Pengaturan TATA_CETAK kunci "NILAI_TAHFIDZ@cover" (rute cetak.tata v1.10).
+   ===================================================================== */
+const COVER_TAHFIDZ = 'NILAI_TAHFIDZ@cover';
+defPage('cetak-cover-tahfidz', {
+  deps: ['Realisasi', 'Kurikulum', 'Dosen', 'Kelas', 'Prodi', 'Angkatan', 'Aset', 'Pengaturan'], refreshTabel: ['Realisasi', 'Kurikulum', 'Dosen'], pakaiPer: true,
+  st: { isi: null, kotor: false, kelas: null, prodi: null, pilih: {} },
+  BAWAAN: { judul1: 'Ujian Tahfidz', judul2: 'Al-Qur’an', label1: 'Pelaksanaan Ujian :', label2: 'Pengumpulan Form Nilai :', mulai: '', selesai: '', batas: '',
+    kalimat: 'Form nilai ini wajib dikembalikan ke Akademik (Hera) paling lambat', pengumuman: 'Mahasiswa yang sampai batas akhir **tidak menyelesaikan ujian**, maka akan diarahkan untuk mengikuti **perbaikan nilai** dengan ketentuannya sendiri.',
+    labelPengajar: 'Pengajar :', putra: false },
+  isi() { if (!this.st.isi) { const sim = (Dom.setJson('TATA_CETAK', {}) || {})[COVER_TAHFIDZ] || {}; this.st.isi = Object.assign({}, this.BAWAAN, sim); } return this.st.isi; },
+  kelasOk(k) { return this.st.kelas ? !!this.st.kelas[k] : Dom.kelasPola(k) !== 'Tidak dijadwalkan'; },
+  prodiOk(p) { return this.st.prodi ? !!this.st.prodi[p] : true; },
+  /** Dosen → MK Tahfidz yang diampu (Dosen 1 atau Dosen 2), urut semester → prodi → kelas. */
+  daftar(per) {
+    const m = new Map(), urutP = Dom.prodi().map(p => p.Kode), iP = (k) => { const i = urutP.indexOf(k); return i < 0 ? 99 : i; };
+    Dom.units(per).forEach(u => {
+      if (!u.tahfidz || !this.kelasOk(u.kelas) || !this.prodiOk(u.prodi)) return;
+      const a = u.r.Dosen1 || '', b = u.r.Dosen2 || '', dua = a && b && a !== b;
+      [[a, 'L'], [b, 'P']].forEach(([id, peran]) => { if (!id || !DB.get('Dosen', 'ID', id)) return; if (!m.has(id)) m.set(id, []);
+        const l = m.get(id), k = norm(u.kur.NamaMK) + '|' + u.prodi + '|' + u.smt + '|' + u.kelas; if (!l.some(x => x.k === k)) l.push({ k, mk: u.kur.NamaMK, prodi: u.prodi, smt: u.smt, kelas: u.kelas, peran: dua ? peran : '' }); });
+    });
+    return [...m.entries()].map(([id, mk]) => ({ id, nama: Dom.dosenNama(id), mk: mk.sort((x, y) => x.smt - y.smt || iP(x.prodi) - iP(y.prodi) || num(Dom.kelasObj(x.kelas).Urutan, 99) - num(Dom.kelasObj(y.kelas).Urutan, 99) || String(x.mk).localeCompare(String(y.mk))) }))
+      .sort((x, y) => norm(x.nama).localeCompare(norm(y.nama)));
+  },
+  render() {
+    const s = this.st, per = App.perAktif(), x = this.isi(), list = this.daftar(per), terpilih = list.filter(d => s.pilih[d.id] !== false), nMK = list.reduce((a, d) => a + d.mk.length, 0);
+    const kelasL = Dom.kelasTerjadwal().map(k => k.Nama), rentang = Doc.rentangTgl(x.mulai, x.selesai), lengkap = rentang && x.batas;
+    const inp = (f, lb, max, ph) => '<div class="field"><label>' + lb + '</label><input class="input" data-in="isi" data-f="' + f + '" maxlength="' + (max || 80) + '" value="' + attr(x[f]) + '"' + (ph ? ' placeholder="' + attr(ph) + '"' : '') + '></div>';
+    this.el.innerHTML = kepala({ crumb: ['Cetak', 'Cover Form Nilai Tahfidz'], judul: 'Cover Form Nilai Tahfidz', desc: 'Sampul form nilai ujian Tahfidz Al-Qur\'an satu halaman A4 per dosen pengampu: tanggal pelaksanaan & batas pengumpulan diisi manual, daftar mata kuliah Tahfidz yang diampu terisi otomatis dari Realisasi Kurikulum.',
+        aksi: App.perToggle() + btnRefresh(false) + '<button class="btn btn-primary" data-a="cetak" ' + (terpilih.length ? '' : 'disabled') + '>' + ic('printer') + 'Cetak ' + terpilih.length + ' Cover Terpilih</button>' }) +
+      '<div class="kpis">' + kpi({ lb: 'Dosen Pengampu Tahfidz', vl: list.length + '<small>dosen</small>', ic: 'users', ft: terpilih.length + ' dipilih untuk dicetak' }) + kpi({ lb: 'MK Tahfidz Diampu', vl: nMK + '<small>MK · kelas</small>', ic: 'award', ft: esc(Dom.perLabel(per)) }) +
+        kpi({ lb: 'Pelaksanaan Ujian', vl: '<span style="font-size:15px">' + (rentang ? esc(rentang) : 'Belum diisi') + '</span>', ic: 'cal', cls: rentang ? '' : 'orange' }) + kpi({ lb: 'Batas Pengumpulan', vl: '<span style="font-size:15px">' + (x.batas ? esc(fmtTgl(x.batas)) : 'Belum diisi') + '</span>', ic: 'filetext', cls: x.batas ? '' : 'orange' }) + '</div>' +
+      '<div class="grid2"><div class="card"><div class="card-h"><h3>' + ic('edit') + 'Isi Cover</h3><span class="sp"></span>' + (s.kotor ? '<button class="btn btn-sm btn-primary" data-a="simpanBawaan">' + ic('save', 'ic-sm') + 'Jadikan bawaan</button>' : '<span class="faint" id="cv-status">tersimpan</span>') + '</div><div class="card-b stack">' +
+        '<div class="fgrid c2"><div class="field"><label>Pelaksanaan ujian — mulai</label><input type="date" class="input" data-ch="tgl" data-f="mulai" value="' + attr(x.mulai) + '"></div><div class="field"><label>Pelaksanaan ujian — selesai</label><input type="date" class="input" data-ch="tgl" data-f="selesai" value="' + attr(x.selesai) + '"></div></div>' +
+        '<div class="fgrid c2"><div class="field"><label>Batas pengumpulan form nilai</label><input type="date" class="input" data-ch="tgl" data-f="batas" value="' + attr(x.batas) + '"><span class="help">' + (x.batas ? 'Tercetak: <b>tanggal ' + esc(fmtTgl(x.batas)) + '.</b>' : 'Wajib diisi') + '</span></div>' + inp('kalimat', 'Kalimat pengumpulan', 120) + '</div>' +
+        '<div class="field"><label>Pengumuman <span class="faint">(apit kata dengan **…** untuk huruf tebal)</span></label><textarea class="input" rows="2" data-in="isi" data-f="pengumuman" maxlength="160">' + esc(x.pengumuman) + '</textarea></div>' +
+        '<div class="fgrid c2">' + inp('judul1', 'Judul baris 1', 40) + inp('judul2', 'Judul baris 2 (pita emas)', 40) + '</div>' +
+        '<div class="fgrid c2">' + inp('label1', 'Label kotak kiri', 40) + inp('label2', 'Label kotak kanan', 40) + '</div>' +
+        '<div class="fgrid c2">' + inp('labelPengajar', 'Label pengajar', 30) + '<div class="field"><label>&nbsp;</label><label class="chk"><input type="checkbox" data-ch="putra" ' + (x.putra ? 'checked' : '') + '> Tulis (Putra)/(Putri) bila MK diampu 2 dosen</label></div></div>' +
+        (lengkap ? '' : '<div class="alert warn" style="margin:0">' + ic('alert') + '<div>Isi tanggal pelaksanaan ujian dan batas pengumpulan agar tercetak di cover.</div></div>') + '</div></div>' +
+      '<div class="card"><div class="card-h"><h3>' + ic('filter') + 'Filter</h3><span class="sp"></span><button class="link-btn" data-a="resetF">Reset</button></div><div class="card-b stack">' +
+        '<div class="field"><label>Program kelas <span class="faint">(bawaan: semua kelas terjadwal)</span></label><div class="row gap-s">' + kelasL.map(k => '<button class="chip ' + (this.kelasOk(k) ? 'on' : '') + '" data-a="kelasT" data-v="' + attr(k) + '">' + esc(k) + '</button>').join('') + '</div></div>' +
+        '<div class="field"><label>Program studi</label><div class="row gap-s">' + Dom.prodi().map(p => '<button class="chip ' + (this.prodiOk(p.Kode) ? 'on' : '') + '" data-a="prodiT" data-v="' + attr(p.Kode) + '">' + dotProdi(p.Kode) + ' ' + esc(p.Kode) + '</button>').join('') + '</div></div>' +
+        '<div class="alert info" style="margin:0">' + ic('info') + '<div>Daftar mata kuliah tiap dosen diambil dari MK <b>Tahfidz</b> di Realisasi Kurikulum ' + esc(Dom.perLabel(per)) + ' (Dosen 1 maupun Dosen 2), ditulis seperti <i>Tahfidz Al Quran III — Ekonomi Syariah · Semester 3 Reguler</i>. Ganti periode di kanan atas bila perlu. Setiap dosen dicetak satu halaman A4.</div></div></div></div></div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-h"><label class="chk"><input type="checkbox" data-ch="semua" ' + (list.length && terpilih.length === list.length ? 'checked' : '') + '> <b>Pilih semua dosen</b></label><span class="sp"></span><span class="faint">' + terpilih.length + ' dari ' + list.length + ' dosen dipilih</span></div>' +
+        '<div class="tbl-wrap"><table class="tbl"><thead><tr><th style="width:36px"></th><th>Dosen Pengampu</th><th>Mata Kuliah Tahfidz yang Diampu</th><th class="right">Aksi</th></tr></thead><tbody>' +
+        (list.map(d => '<tr><td><input type="checkbox" style="width:17px;height:17px;accent-color:var(--primary)" data-ch="pilih" data-v="' + attr(d.id) + '" ' + (s.pilih[d.id] !== false ? 'checked' : '') + '></td>' +
+          '<td style="min-width:220px"><div class="row" style="flex-wrap:nowrap"><div class="avatar">' + esc(inisial(d.nama)) + '</div><div><b>' + esc(d.nama) + '</b><div class="t-sub">' + d.mk.length + ' MK Tahfidz</div></div></div></td>' +
+          '<td style="min-width:320px"><ol style="margin:0;padding-left:18px;display:grid;gap:4px">' + d.mk.map(m => '<li><b>' + esc(m.mk) + '</b> <span class="muted">— ' + esc(Dom.prodiNama(m.prodi)) + ' · Semester ' + m.smt + '</span> ' + badgeKelas(m.kelas) + (m.peran ? ' <span class="badge sq">' + (m.peran === 'L' ? 'Dosen 1 · putra' : 'Dosen 2 · putri') + '</span>' : '') + '</li>').join('') + '</ol></td>' +
+          '<td class="right"><button class="btn btn-sm btn-soft" data-a="lihat" data-v="' + attr(d.id) + '">' + ic('eye', 'ic-sm') + 'Pratinjau &amp; Cetak</button></td></tr>').join('') ||
+          '<tr><td colspan="4">' + kosong('Belum ada dosen pengampu MK Tahfidz di Realisasi Kurikulum ' + esc(Dom.perLabel(per)) + ' pada filter ini.', 'users') + '</td></tr>') + '</tbody></table></div></div>';
+  },
+  buka(ids) {
+    const per = App.perAktif(), l = this.daftar(per).filter(d => ids.includes(d.id)), x = Object.assign({}, this.isi());
+    if (!l.length) return;
+    Cetak.buka({ judul: 'Pratinjau — Cover Form Nilai Tahfidz', sub: l.length + ' dosen · ' + Dom.perLabel(per) + ' · A4 Portrait', periode: per, folder: 'Penilaian Tahfidz', prefix: 'CVT', jenis: 'COVER_TAHFIDZ', orientasi: 'portrait', bisaOrientasi: false,
+      simpan: 'per', namaFile: l.length === 1 ? undefined : 'Cover Form Nilai Tahfidz (' + l.length + ' dosen) — ' + Dom.perLabel(per).replace('/', '-'),
+      buat: () => l.map(d => Doc.coverTahfidz(d, per, x)) });
+  },
+  tandaiKotor() { this.st.kotor = true; const sp = $('#cv-status', this.el); if (sp) sp.outerHTML = '<button class="btn btn-sm btn-primary" data-a="simpanBawaan">' + ic('save', 'ic-sm') + 'Jadikan bawaan</button>'; },
+  acts: {
+    kelasT(b) { const s = this.st, k = b.dataset.v; if (!s.kelas) { s.kelas = {}; Dom.kelasTerjadwal().forEach(x => { s.kelas[x.Nama] = true; }); } s.kelas[k] = !s.kelas[k]; this.render(); },
+    prodiT(b) { const s = this.st, k = b.dataset.v; if (!s.prodi) { s.prodi = {}; Dom.prodi().forEach(p => { s.prodi[p.Kode] = true; }); } s.prodi[k] = !s.prodi[k]; this.render(); },
+    resetF() { Object.assign(this.st, { kelas: null, prodi: null, pilih: {} }); this.render(); },
+    lihat(b) { this.buka([b.dataset.v]); },
+    cetak() { const per = App.perAktif(); this.buka(this.daftar(per).filter(d => this.st.pilih[d.id] !== false).map(d => d.id)); },
+    async simpanBawaan(b) {
+      const x = this.isi(), nilai = {}; Object.keys(this.BAWAAN).forEach(k => { nilai[k] = typeof this.BAWAAN[k] === 'boolean' ? !!x[k] : String(x[k] || '').slice(0, 160); });
+      const r = await denganSibuk(b, 'Menyimpan…', () => api('cetak.tata', { jenis: COVER_TAHFIDZ, nilai }));
+      if (r.success) { this.st.kotor = false; toast('Isi cover disimpan sebagai bawaan untuk semua pengguna.'); this.render(); }
+    }
+  },
+  ch: {
+    pilih(t) { this.st.pilih[t.dataset.v] = t.checked; this.render(); },
+    semua(t) { this.daftar(App.perAktif()).forEach(d => { this.st.pilih[d.id] = t.checked; }); this.render(); },
+    tgl(t) { this.isi()[t.dataset.f] = t.value; this.st.kotor = true; this.render(); },
+    putra(t) { this.isi().putra = t.checked; this.st.kotor = true; this.render(); }
+  },
+  inp: { isi(t) { this.isi()[t.dataset.f] = t.value; this.tandaiKotor(); } }
 });
 
 /* =====================================================================

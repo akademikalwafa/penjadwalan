@@ -106,6 +106,63 @@ defPage('realisasi', {
     return Dom.units(App.periode.disusun.key).filter(x => x.id !== u.id && x.pola === u.pola && val(x).Dosen1 === v.Dosen1 && String(val(x).Dosen2 || '') === String(v.Dosen2 || ''))
       .sort((a, b) => (a.rombel === u.rombel ? 0 : 1) - (b.rombel === u.rombel ? 0 : 1) || Dom.rombelUrut(a, b) || String(a.kur.NamaMK).localeCompare(b.kur.NamaMK));
   },
+  /** (v1.11) Unduh Excel bergaya: satu sheet per kelas (Reguler, Hybrid, Ma'had Aly Ikhwan, Ma'had Aly Akhwat, …);
+   *  tiap sheet berisi MK per prodi → semester beserta dosen pengampunya (nilai di layar, termasuk yang belum disimpan). */
+  async excel(btn) {
+    const d = App.periode.disusun, units = Dom.units(d.key), val = (u) => this.nilai(u), nKotor = Object.keys(this.st.ubah).length;
+    if (!units.length) return toast('Belum ada mata kuliah dibuka pada ' + Dom.perLabel(d.key) + '.', 'warn');
+    const G = ExcelGaya, NAVY = '1E3A8A', ABU = 'D1D5DB', urutProdi = Dom.prodi().map(p => p.Kode);
+    const kelasL = Dom.kelasTerjadwal().map(k => k.Nama); units.forEach(u => { if (!kelasL.includes(u.kelas)) kelasL.push(u.kelas); });
+    const al = (h, wrap) => ({ horizontal: h || 'left', vertical: 'center', wrapText: wrap !== false });
+    const st = {
+      judul: { font: { bold: true, sz: 14, color: { rgb: NAVY } }, alignment: al('center', false) },
+      sub: { font: { sz: 11, color: { rgb: '374151' } }, alignment: al('center', false) },
+      kecil: { font: { sz: 9, italic: true, color: { rgb: '6B7280' } }, alignment: al('center', false) },
+      head: { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: NAVY } }, alignment: al('center'), border: G.garis('1E293B') },
+      sel: (h, x) => Object.assign({ font: { sz: 10.5 }, alignment: al(h), border: G.garis(ABU) }, x || {})
+    };
+    const lab = (u) => { const v = val(u), k = [];
+      if (u.tahfidz) k.push('Tahfidz (2 dosen)');
+      if (v.Gabung) { const ang = units.filter(x => x.id !== u.id && val(x).Gabung === v.Gabung); if (ang.length) k.push('Gabung: ' + ang.map(x => GabungMK.label(x, u)).join(', ')); }
+      if (u.sks > 2 && v.AturanSKS === 'BEDA') k.push('SKS beda hari'); if (u.pola === 'Smt7') k.push('Semester 7 (Juni–Agustus)');
+      return k.join(' · '); };
+    await denganSibuk(btn, 'Menyusun…', async () => {
+      const sheets = kelasL.map(kls => {
+        const uk = units.filter(u => u.kelas === kls), rows = [], merge = [], tinggi = {}, KOL = 9;
+        const isiBaris = (r, sty) => { const out = r.slice(); while (out.length < KOL) out.push(''); return out.map(c => (c && typeof c === 'object' && 's' in c) ? c : { v: c, s: sty }); };
+        const gabung = (r, c1, c2) => merge.push({ s: { r, c: c1 }, e: { r, c: c2 } });
+        rows.push(isiBaris([{ v: 'REALISASI KURIKULUM — KELAS ' + String(kls).toUpperCase(), s: st.judul }], st.judul)); gabung(0, 0, KOL - 1); tinggi[0] = 24;
+        rows.push(isiBaris([{ v: Doc.kampus().toUpperCase() + ' · T.A. ' + d.ta + ' SEMESTER ' + String(d.smt).toUpperCase(), s: st.sub }], st.sub)); gabung(1, 0, KOL - 1);
+        rows.push(isiBaris([{ v: uk.length + ' mata kuliah · ' + uk.filter(u => val(u).Dosen1).length + ' sudah ada dosen · diunduh ' + Doc.dicetak().replace('Dicetak: ', '') + (nKotor ? ' · termasuk ' + nKotor + ' perubahan yang belum disimpan' : ''), s: st.kecil }], st.kecil)); gabung(2, 0, KOL - 1);
+        rows.push(isiBaris([], {}));
+        rows.push(['No', 'Program Studi', 'Semester', 'Kode MK', 'Mata Kuliah', 'SKS', 'Dosen Pengampu', 'Dosen Pengampu 2', 'Keterangan'].map(h => ({ v: h, s: st.head }))); tinggi[4] = 22;
+        if (!uk.length) { const r = rows.length; rows.push(isiBaris([{ v: 'Belum ada mata kuliah dibuka untuk kelas ini pada ' + Dom.perLabel(d.key) + '.', s: st.sel('center', { font: { italic: true, color: { rgb: '6B7280' } } }) }], st.sel('center'))); gabung(r, 0, KOL - 1); }
+        const prodiAda = [...new Set(uk.map(u => u.prodi))].sort((a, b) => (urutProdi.indexOf(a) + 1 || 99) - (urutProdi.indexOf(b) + 1 || 99) || String(a).localeCompare(b));
+        prodiAda.forEach(pk => {
+          const up = uk.filter(u => u.prodi === pk), warna = G.muda(Dom.prodiWarna(pk), 0.82), r0 = rows.length;
+          const smtL = [...new Set(up.map(u => u.smt))].sort((a, b) => a - b);
+          smtL.forEach(sm => {
+            const us = up.filter(u => u.smt === sm).sort((a, b) => String(a.kur.KodeMK).localeCompare(String(b.kur.KodeMK)) || String(a.kur.NamaMK).localeCompare(String(b.kur.NamaMK))), s0 = rows.length;
+            us.forEach((u, i) => { const v = val(u), d1 = Dom.dosenNama(v.Dosen1), d2 = Dom.dosenNama(v.Dosen2), panjang = String(lab(u)).length > 44 || String(u.kur.NamaMK).length > 46;
+              tinggi[rows.length] = u.kur.NamaArab ? (panjang ? 44 : 33) : (panjang ? 30 : 20);
+              rows.push([{ v: i + 1, s: st.sel('center') }, { v: i === 0 && sm === smtL[0] ? Dom.prodiNama(pk) : '', s: st.sel('center', { font: { bold: true, sz: 11 }, fill: { fgColor: { rgb: warna } } }) },
+                { v: i === 0 ? 'Semester ' + sm + '\n(Angkatan ' + u.angkatan + ')' : '', s: st.sel('center', { font: { bold: true }, fill: { fgColor: { rgb: 'F3F4F6' } } }) },
+                { v: u.kur.KodeMK || '', s: st.sel('center') }, { v: u.kur.NamaMK + (u.kur.NamaArab ? '\n' + u.kur.NamaArab : ''), s: st.sel('left', { font: { bold: true, sz: 10.5 } }) }, { v: u.sks, s: st.sel('center') },
+                d1 ? { v: d1, s: st.sel('left') } : { v: '— belum ada dosen —', s: st.sel('left', { font: { italic: true, color: { rgb: 'B91C1C' } } }) },
+                { v: d2 || (u.tahfidz ? '—' : ''), s: st.sel(u.tahfidz && !d2 ? 'center' : 'left') }, { v: lab(u), s: st.sel('left', { font: { sz: 9.5, color: { rgb: '4B5563' } } }) }]); });
+            if (us.length > 1) merge.push({ s: { r: s0, c: 2 }, e: { r: rows.length - 1, c: 2 } });
+          });
+          if (rows.length - r0 > 1) merge.push({ s: { r: r0, c: 1 }, e: { r: rows.length - 1, c: 1 } });
+          const r = rows.length, sk = up.reduce((a, u) => a + u.sks, 0), ok = up.filter(u => val(u).Dosen1).length, tot = { font: { bold: true, color: { rgb: '92400E' } }, fill: { fgColor: { rgb: 'FEF3C7' } }, alignment: al('left', false), border: G.garis(ABU) };
+          tinggi[r] = 20;
+          rows.push(isiBaris([{ v: 'Jumlah ' + Dom.prodiNama(pk) + ' — Kelas ' + kls + ': ' + up.length + ' MK · ' + sk + ' SKS · ' + ok + ' sudah ada dosen' + (up.length - ok ? ' · ' + (up.length - ok) + ' belum' : ''), s: tot }], tot)); gabung(r, 0, KOL - 1);
+        });
+        return { nama: kls, rows, merge, tinggi, lebar: [5, 22, 13, 12, 42, 6, 34, 30, 34] };
+      });
+      await G.tulis('Realisasi Kurikulum ' + Dom.perLabel(d.key).replace('/', '-'), sheets);
+    });
+    if (nKotor) toast('Excel memuat ' + nKotor + ' perubahan yang belum disimpan.', 'info');
+  },
   render() {
     const s = this.st, d = App.periode.disusun, units = Dom.units(d.key), jg = Dom.jadwalGrid(d.key);
     const val = u => this.nilai(u);
@@ -145,7 +202,7 @@ defPage('realisasi', {
     }).join('');
     this.el.innerHTML = kepala({ crumb: ['Proses', 'Realisasi Kurikulum', 'T.A. ' + d.ta + ' (' + d.smt + ')'], judul: 'Realisasi Kurikulum', badge: ' <span class="badge orange dot">Semester ' + esc(d.smt + ' ' + d.ta) + (App.periode.persiapan ? ' (Persiapan)' : '') + '</span>',
         desc: 'Penetapan dosen pengampu, pengaturan distribusi SKS (berturut-turut atau beda hari), serta opsi gabung kelas sebelum pembuatan jadwal otomatis dijalankan.',
-        aksi: '<button class="btn" data-a="salin" title="Isi MK yang dosennya masih kosong — penetapan yang sudah ada tidak diubah">' + ic('copy') + 'Salin Pengampu Semester Lalu</button>' + btnRefresh(false) + '<button class="btn btn-primary" data-a="simpan" ' + (nKotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan Realisasi Kurikulum' + (nKotor ? ' <span class="cnt">' + nKotor + '</span>' : '') + '</button>' }) +
+        aksi: '<button class="btn" data-a="salin" title="Isi MK yang dosennya masih kosong — penetapan yang sudah ada tidak diubah">' + ic('copy') + 'Salin Pengampu Semester Lalu</button>' + btnRefresh(false) + '<button class="btn" data-a="excel" title="Unduh Excel: satu sheet per kelas, MK & dosen per prodi dan semester">' + ic('sheet') + 'Unduh Excel</button><button class="btn btn-primary" data-a="simpan" ' + (nKotor ? '' : 'disabled') + '>' + ic('save') + 'Simpan Realisasi Kurikulum' + (nKotor ? ' <span class="cnt">' + nKotor + '</span>' : '') + '</button>' }) +
       '<div class="alert info">' + ic('swap') + '<div style="flex:1">Pergantian dosen pada <b>Realisasi Kurikulum</b> otomatis tersinkronisasi dua arah dengan modul <i>Generate Jadwal</i>, dan pilihan dosen hanya menampilkan dosen yang ketersediaannya cocok dengan pola jam kelas.</div><span class="badge ok">Live Validated</span></div>' +
       '<div class="kpis">' + kpi({ lb: 'Total Mata Kuliah', vl: units.length, ic: 'book', ft: 'kurikulum dibuka ' + esc(Dom.perLabel(d.key)) }) +
       kpi({ lb: 'Sudah Isi Dosen', vl: isi + '<small>' + pct(isi, units.length) + '%</small>', ic: 'usercheck', cls: 'ok', bar: pct(isi, units.length), barCls: 'ok', act: 'fs', v: 'sudah' }) +
@@ -169,6 +226,7 @@ defPage('realisasi', {
     hapusF(b) { this.st[b.dataset.v] = ''; this.st.hal = 1; this.render(); },
     resetF() { Object.assign(this.st, { prodi: '', angkatan: '', kelas: '', status: '', q: '', hal: 1 }); this.render(); },
     simpan(b) { this.simpan(b); },
+    excel(b) { this.excel(b); },
     async gabMK(b) {
       const u = Dom.unitMap(App.periode.disusun.key).get(b.dataset.id); if (!u) return;
       const val = x => this.nilai(x), kand = this.kandidatDosen(u, val);

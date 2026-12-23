@@ -796,3 +796,19 @@ body.ada-sb #main { padding-bottom: 110px; }
 .so-s { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
 .so-c { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.1; font-weight: 700; font-size: 12px; padding: 3px 7px; border-radius: 7px; background: var(--primary-50); color: var(--primary); }
 .so-c small { font-weight: 500; font-size: 10px; color: var(--text-2); }
+/* v1.11 · unduhan PDF Ringkasan: selalu mode terang, tanpa kontrol interaktif */
+.unduh-terang {
+  --primary: #1E3A8A; --primary-h: #172F6E; --primary-2: #2B4BA8; --primary-50: #EEF2FC; --primary-100: #DCE4F7; --on-primary: #FFFFFF;
+  --accent: #F97316; --accent-h: #EA580C; --accent-50: #FFF4EB; --accent-100: #FFE2C9;
+  --bg: #F1F5FB; --surface: #FFFFFF; --surface-2: #F7F9FC; --surface-3: #EEF2F8; --border: #E2E8F0; --border-2: #CBD5E1;
+  --text: #0F172A; --text-2: #475569; --text-3: #8A97AB;
+  --ok: #15803D; --ok-bg: #DCFCE7; --ok-br: #86EFAC; --warn: #B45309; --warn-bg: #FEF3C7; --warn-br: #FCD34D; --err: #B91C1C; --err-bg: #FEE2E2; --err-br: #FCA5A5; --info: #1D4ED8; --info-bg: #DBEAFE;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 2px 8px rgba(15, 23, 42, .05);
+  color-scheme: light; background: #F1F5FB; color: #0F172A; padding: 20px 24px 14px; font-family: var(--font); font-size: 14px; line-height: 1.5;
+}
+.unduh-ringkasan { max-width: none; animation: none; }
+.unduh-ringkasan .ph-a, .unduh-ringkasan .input-ic, .unduh-ringkasan select, .unduh-ringkasan .chk, .unduh-ringkasan .pager, .unduh-ringkasan [data-a="rinci"] { display: none !important; }
+.unduh-ringkasan .card-h .sp[style*="flex-basis"] { display: none; }
+.unduh-kaki { margin-top: 12px; text-align: right; font-size: 11.5px; color: #64748B; }
+.unduh-ringkasan .tbl-wrap { overflow: visible; }
+.unduh-ringkasan .tbl td { vertical-align: top; }

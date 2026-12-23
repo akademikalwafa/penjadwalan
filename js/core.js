@@ -4,7 +4,7 @@
    sesi, komponen UI (toast, modal, menu konteks, pager), router.
    ===================================================================== */
 'use strict';
-const VERSI = '1.10.0';
+const VERSI = '1.11.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -137,7 +137,9 @@ const Lib = {
     jspdf: ['https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', 'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js'],
     xlsx: ['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js', 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'],
     qrcode: ['https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js', 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'],
-    pdfjs: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js']
+    pdfjs: ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js'],
+    /* (v1.11) SheetJS + gaya sel (garis, warna, huruf tebal) untuk Excel yang rapi */
+    xlsxGaya: ['https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js']
   },
   skrip(url) {
     return new Promise((res, rej) => {
@@ -156,6 +158,16 @@ const Lib = {
     return this._p[nama];
   },
   xlsx() { return this.load('xlsx', () => window.XLSX); },
+  /** (v1.11) xlsx-js-style dimuat terpisah: pustaka ini menimpa global XLSX, jadi XLSX lama dikembalikan setelahnya.
+   *  Hasil: objek pustaka bergaya, atau null bila gagal dimuat (pemanggil memakai Excel biasa). */
+  async xlsxGaya() {
+    if (window.XLSX_GAYA) return window.XLSX_GAYA;
+    const lama = window.XLSX && !window.XLSX.style_version ? window.XLSX : null;
+    try { await this.load('xlsxGaya', () => { const x = window.XLSX; if (x && x.style_version && x.utils) { window.XLSX_GAYA = x; return true; } return false; }); }
+    catch (e) { return null; }
+    finally { if (lama) window.XLSX = lama; }
+    return window.XLSX_GAYA || null;
+  },
   qr() { return this.load('qrcode', () => window.qrcode); },
   pdf() { return Promise.all([this.load('html2canvas', () => window.html2canvas), this.load('jspdf', () => window.jspdf)]); },
   /** pdf.js (render halaman PDF → kanvas) untuk memotong kop dari Google Docs. Worker dari CDN yang sama. */
@@ -452,5 +464,33 @@ const Excel = {
     const h = rows[hi].map(x => norm(x).replace(/[^a-z0-9]+/g, ' ').trim()), idx = {};
     Object.keys(sinonim).forEach(k => { for (const s of sinonim[k]) { const j = h.indexOf(s); if (j >= 0) { idx[k] = j; break; } } });
     return rows.slice(hi + 1).map((r, i) => { const o = { _baris: hi + i + 2 }; Object.keys(idx).forEach(k => { o[k] = String(r[idx[k]] === undefined ? '' : r[idx[k]]).trim(); }); return o; }).filter(o => Object.keys(o).some(k => k !== '_baris' && o[k]));
+  }
+};
+
+/* =====================================================================
+   (v1.11) EXCEL BERGAYA — sel {v, s} (s = gaya xlsx-js-style). Bila pustaka
+   gaya tidak dapat dimuat, isi yang sama ditulis tanpa gaya (Excel.tulis).
+   ===================================================================== */
+const ExcelGaya = {
+  garis(rgb) { const g = { style: 'thin', color: { rgb: rgb || 'A3A3A3' } }; return { top: g, bottom: g, left: g, right: g }; },
+  /** Warna hex dicampur putih (0–1 = porsi putih) → 'RRGGBB'. */
+  muda(hex, porsi) { const h = String(hex || '#1E3A8A').replace('#', ''), n = parseInt(h.length === 3 ? h.replace(/./g, c => c + c) : h, 16) || 0, p = porsi === undefined ? 0.85 : porsi;
+    return [16, 8, 0].map(b => Math.round(((n >> b) & 255) * (1 - p) + 255 * p).toString(16).padStart(2, '0')).join('').toUpperCase(); },
+  nilai(c) { return c && typeof c === 'object' && !Array.isArray(c) && 'v' in c ? c.v : c; },
+  /** sheets: [{nama, rows: [[nilai | {v, s}]], merge, lebar, tinggi: {baris: pt}}] */
+  async tulis(nama, sheets) {
+    const X = await Lib.xlsxGaya(), polos = sheets.map(s => Object.assign({}, s, { rows: s.rows.map(r => r.map(c => this.nilai(c))) }));
+    if (!X) return Excel.tulis(nama, polos);
+    const wb = X.utils.book_new(), dipakai = {};
+    sheets.forEach((s, si) => {
+      const ws = X.utils.aoa_to_sheet(polos[si].rows);
+      s.rows.forEach((r, ri) => r.forEach((c, ci) => { if (!c || typeof c !== 'object' || !c.s) return; const a = X.utils.encode_cell({ r: ri, c: ci }); if (!ws[a]) ws[a] = { t: 's', v: '' }; ws[a].s = c.s; }));
+      if (s.lebar) ws['!cols'] = s.lebar.map(w => ({ wch: w }));
+      if (s.merge) ws['!merges'] = s.merge;
+      if (s.tinggi) { const rr = []; Object.keys(s.tinggi).forEach(k => { rr[+k] = { hpt: s.tinggi[k] }; }); ws['!rows'] = rr; }
+      let n = String(s.nama).replace(/[\\/?*[\]:]/g, '-').slice(0, 31), k = n, i = 2; while (dipakai[k.toLowerCase()]) k = n.slice(0, 28) + ' ' + i++; dipakai[k.toLowerCase()] = 1;
+      X.utils.book_append_sheet(wb, ws, k);
+    });
+    X.writeFile(wb, nama.endsWith('.xlsx') ? nama : nama + '.xlsx');
   }
 };

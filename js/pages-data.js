@@ -139,7 +139,9 @@ defPage('agenda', {
 defPage('ringkasan', {
   deps: ['Mahasiswa', 'Realisasi', 'Jadwal', 'Dosen', 'Kurikulum', 'Prodi', 'Kelas', 'Angkatan'], refreshTabel: ['Realisasi', 'Jadwal', 'Dosen', 'Kurikulum', 'Mahasiswa'], pakaiPer: true,
   st: { mode: 'kelas', q: '', prodi: '', tanpa: false, hal: 1, buka: {} },
-  render() {
+  /** cfg (v1.11): {semua: tabel beban tanpa halaman, html: kembalikan HTML (untuk unduhan PDF)} */
+  render(cfg) {
+    cfg = cfg && typeof cfg === 'object' && !cfg.target ? cfg : {};
     const perKey = App.perAktif(), st = this.st, p = Dom.perObj(perKey);
     const mhs = Dom.mhsAktif(), khusus = mhs.filter(m => m.Kelas === 'Khusus'), aktif = mhs.filter(m => m.Kelas !== 'Khusus');
     const L = aktif.filter(m => m.JK === 'L').length, P = aktif.filter(m => m.JK === 'P').length;
@@ -148,7 +150,7 @@ defPage('ringkasan', {
     const rombel = Dom.rombelMhs(perKey), perPola = {};
     rombel.forEach(r => { perPola[r.kelas] = (perPola[r.kelas] || 0) + 1; });
     const meta = DB.meta('Mahasiswa');
-    let h = kepala({ judul: 'Ringkasan', badge: ' <span class="badge sq">Eksekutif &amp; Akademik</span>', aksi: App.perToggle() + btnRefresh() }) +
+    let h = kepala({ judul: 'Ringkasan', badge: ' <span class="badge sq">Eksekutif &amp; Akademik</span>', aksi: App.perToggle() + btnRefresh() + '<button class="btn" data-a="unduhPdf" title="Unduh PDF dengan tampilan seperti layar (tabel beban dosen lengkap)">' + ic('download') + 'Unduh PDF</button><button class="btn" data-a="unduhExcel" title="Unduh data ringkasan dalam Excel">' + ic('sheet') + 'Unduh Excel</button>' }) +
       (meta.gagal ? '<div class="alert warn">' + ic('alert') + '<div>' + esc(meta.gagal) + '</div></div>' : '') +
       '<div class="kpis">' +
       kpi({ lb: 'Tahun Akademik', vl: esc(p.ta), ic: 'cal', ft: '<span class="badge ok dot">' + esc(p.smt) + ' · ' + (perKey === App.periode.berjalan.key ? 'Berjalan' : 'Disusun') + '</span>' + (App.periode.persiapan && perKey === App.periode.berjalan.key ? ' <span class="badge orange">Disusun: ' + esc(App.periode.disusun.smt + ' ' + App.periode.disusun.ta) + '</span>' : '') }) +
@@ -193,7 +195,7 @@ defPage('ringkasan', {
       .filter(x => !st.prodi || x.mk.some(u => u.prodi === st.prodi))
       .filter(x => !st.q || cocok(x.d.Nama + ' ' + x.d.NIDN + ' ' + x.mk.map(u => u.kur.NamaMK + ' ' + u.kur.KodeMK).join(' '), st.q));
     list.sort((a, b) => b.mk.length - a.mk.length || norm(a.d.Nama).localeCompare(norm(b.d.Nama)));
-    const per = 10, tot = list.length; st.hal = Math.min(st.hal, Math.max(1, Math.ceil(tot / per)));
+    const per = cfg.semua ? Math.max(1, list.length) : 10, tot = list.length; st.hal = Math.min(st.hal, Math.max(1, Math.ceil(tot / per)));
     h += '<div class="card"><div class="card-h"><h3>' + ic('clipboard') + 'Beban Mengajar Dosen</h3><div class="sub">Pemantauan beban SKS dosen pengampu pada ' + esc(Dom.perLabel(perKey)) + '.</div><span class="sp" style="flex-basis:100%;height:0"></span>' +
       '<div class="input-ic" style="flex:1 1 220px">' + ic('search') + '<input class="input" data-in="q" placeholder="Cari dosen atau mata kuliah…" value="' + attr(st.q) + '"></div>' +
       '<select class="input" style="width:auto" data-ch="prodi"><option value="">Semua Prodi</option>' + opsi(Dom.prodi().map(x => ({ v: x.Kode, l: x.Nama })), st.prodi) + '</select>' +
@@ -203,9 +205,107 @@ defPage('ringkasan', {
         '<td style="min-width:340px">' + (x.mk.length ? '<ol style="margin:0;padding-left:18px;display:grid;gap:5px">' + x.mk.map(u => '<li><b>' + esc(u.kur.NamaMK) + '</b> <span class="muted">— ' + esc(Dom.prodiNama(u.prodi)) + ' · Semester ' + u.smt + '</span> ' + badgeKelas(u.kelas) + '</li>').join('') + '</ol>' : '<span class="faint">Belum mengampu mata kuliah</span>') + '</td>' +
         '<td class="right"><span class="badge info" style="font-size:14px;height:30px;padding:0 12px">' + x.mk.reduce((a, u) => a + u.sks, 0) + ' SKS</span></td></tr>').join('') || '<tr><td colspan="4">' + kosong('Tidak ada data dosen pada filter ini.', 'users') + '</td></tr>') +
       '</tbody></table></div>' + (tot > per ? pagerHtml(tot, st.hal, per, 'dosen') : '') + '</div>';
+    if (cfg.html) return h;
     this.el.innerHTML = h;
   },
+  /** (v1.11) PDF A4 mendatar dengan tampilan seperti layar (selalu mode terang, tata letak desktop);
+   *  halaman dipotong di batas kartu/baris tabel sehingga tidak ada baris yang terbelah. */
+  async unduhPdf(btn) {
+    const perKey = App.perAktif(), W = 1280;
+    await denganSibuk(btn, 'Membuat PDF…', async () => {
+      await Lib.pdf();
+      const stg = document.createElement('div');
+      stg.id = 'unduh-stage'; stg.className = 'unduh-terang'; stg.setAttribute('aria-hidden', 'true');
+      stg.style.cssText = 'position:fixed;left:-16000px;top:0;width:' + W + 'px;';
+      const hal0 = this.st.hal, isi = this.render({ semua: true, html: true }); this.st.hal = hal0;
+      stg.innerHTML = '<div class="page on unduh-ringkasan">' + isi +
+        '<div class="unduh-kaki">' + esc(Doc.kampus()) + ' · Ringkasan ' + esc(Dom.perLabel(perKey)) + ' · ' + esc(Doc.dicetak()) + '</div></div>';
+      document.body.appendChild(stg);
+      try {
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const est = stg.scrollHeight || 3000, scale = Math.max(1, Math.min(2, 26000 / est)), titik = [];
+        const canvas = await html2canvas(stg, { scale, backgroundColor: '#F1F5FB', useCORS: true, logging: false, windowWidth: 1440,
+          onclone: (d) => { const c = d.getElementById('unduh-stage'); if (!c) return; c.style.left = '0px';
+            /* html2canvas belum mengenal color()/color-mix() → ubah ke rgba */
+            const w = d.defaultView, rgba = (v) => v.replace(/color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)/g, (m, r, g, b, a) => 'rgba(' + [r, g, b].map(x => Math.round(Math.max(0, Math.min(1, +x)) * 255)).join(',') + ',' + (a === undefined ? 1 : +a) + ')');
+            c.querySelectorAll('*').forEach(el => { const cs = w.getComputedStyle(el); ['backgroundColor', 'color', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'boxShadow', 'outlineColor'].forEach(k => { const v = cs[k]; if (v && v.indexOf('color(') >= 0) el.style[k] = rgba(v); }); });
+            const t0 = c.getBoundingClientRect().top; c.querySelectorAll('.ph, .kpis, .grid2, .card, .card-h, .prog-row, .prog-detail > div, tbody tr, .unduh-kaki').forEach(el => titik.push(Math.round(el.getBoundingClientRect().top - t0)));
+            /* baris dosen yang panjang boleh dipotong di antara butir MK, tetapi tidak di dua baris pertama (nama & NIDN) */
+            c.querySelectorAll('tbody td ol > li').forEach(li => { const tr = li.closest('tr'), y = li.getBoundingClientRect().top; if (tr && y - tr.getBoundingClientRect().top >= 52) titik.push(Math.round(y - t0)); }); } });
+        const { jsPDF } = window.jspdf, doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+        const H = canvas.height / scale, mm = 281 / W, tinggi = Math.floor(186 / mm), aman = [...new Set(titik)].filter(y => y > 0 && y < H).sort((a, b) => a - b), bagian = [];
+        let y = 0;
+        while (y < H - 1) { const batas = y + tinggi; if (batas >= H) { bagian.push([y, H]); break; } const c = aman.filter(t => t > y + tinggi * 0.35 && t <= batas); const akhir = c.length ? c[c.length - 1] : batas; bagian.push([y, akhir]); y = akhir; }
+        bagian.forEach(([a, b], i) => {
+          const cv = document.createElement('canvas'); cv.width = canvas.width; cv.height = Math.max(1, Math.round((b - a) * scale));
+          cv.getContext('2d').drawImage(canvas, 0, Math.round(a * scale), canvas.width, cv.height, 0, 0, canvas.width, cv.height);
+          if (i) doc.addPage('a4', 'landscape');
+          doc.setFillColor(241, 245, 251); doc.rect(0, 0, 297, 210, 'F');
+          doc.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 8, 8, 281, (b - a) * mm, undefined, 'FAST');
+          doc.setFontSize(8); doc.setTextColor(110, 120, 140); doc.text('Ringkasan · ' + Dom.perLabel(perKey) + ' · halaman ' + (i + 1) + ' / ' + bagian.length, 289, 204, { align: 'right' });
+        });
+        this._pdfHal = bagian.length;
+        doc.save('Ringkasan ' + Dom.perLabel(perKey).replace('/', '-') + '.pdf');
+      } finally { stg.remove(); }
+    });
+  },
+  /** (v1.11) Excel data Ringkasan: ringkasan, mahasiswa per prodi & kelas, per angkatan, progres pengampu, beban mengajar dosen. */
+  async unduhExcel(btn) {
+    const perKey = App.perAktif(), st = this.st, G = ExcelGaya, NAVY = '1E3A8A', ABU = 'D1D5DB';
+    const al = (h, wrap) => ({ horizontal: h || 'left', vertical: 'center', wrapText: wrap !== false });
+    const S = { judul: { font: { bold: true, sz: 14, color: { rgb: NAVY } }, alignment: al('left', false) }, sub: { font: { sz: 10, italic: true, color: { rgb: '6B7280' } }, alignment: al('left', false) },
+      head: { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { fgColor: { rgb: NAVY } }, alignment: al('center'), border: G.garis('1E293B') },
+      sel: (h, x) => Object.assign({ font: { sz: 10.5 }, alignment: al(h), border: G.garis(ABU) }, x || {}), tebal: (h, fill) => ({ font: { bold: true, sz: 10.5 }, alignment: al(h), border: G.garis(ABU), fill: { fgColor: { rgb: fill || 'F3F4F6' } } }) };
+    const mhs = Dom.mhsAktif(), aktif = mhs.filter(m => m.Kelas !== 'Khusus'), khusus = mhs.filter(m => m.Kelas === 'Khusus'), dosen = Dom.dosen(), pakaiJadwal = Dom.adaJadwal(perKey);
+    const nBerj = pakaiJadwal ? Dom.dosenBerjadwal(perKey).size : Dom.bebanDosen(perKey).size, rombel = Dom.rombelMhs(perKey), perPola = {};
+    rombel.forEach(r => { perPola[r.kelas] = (perPola[r.kelas] || 0) + 1; });
+    const p = Dom.perObj(perKey), kelasL = Dom.kelas().map(k => k.Nama), ang = Dom.angkatanAktif(), units = Dom.units(perKey), L = aktif.filter(m => m.JK === 'L').length, P = aktif.filter(m => m.JK === 'P').length;
+    const kepalaS = (judul, kol) => [[{ v: judul, s: S.judul }], [{ v: Doc.kampus() + ' · ' + Dom.perLabel(perKey) + ' · diunduh ' + Doc.dicetak().replace('Dicetak: ', ''), s: S.sub }], [], kol.map(h => ({ v: h, s: S.head }))];
+    await denganSibuk(btn, 'Menyusun…', async () => {
+      /* 1. Ringkasan */
+      const r1 = kepalaS('RINGKASAN', ['Indikator', 'Nilai', 'Keterangan']);
+      [['Tahun Akademik', p.ta, p.smt + ' · ' + (perKey === App.periode.berjalan.key ? 'Berjalan' : 'Disusun')],
+        ['Dosen ' + (pakaiJadwal ? 'Berjadwal' : 'Mengampu MK'), nBerj + ' / ' + dosen.length, (dosen.length - nBerj) + ' dosen tanpa ' + (pakaiJadwal ? 'jadwal' : 'mata kuliah')],
+        ['Mahasiswa Aktif', aktif.length, 'L ' + L + ' · P ' + P + ' · Rekap Mahasiswa'], ['Total Kelas (rombel)', rombel.length, Object.keys(perPola).map(k => k + ' ' + perPola[k]).join(' · ')],
+        ['Kelas Khusus', khusus.length, 'Belum kuliah di kampus · tidak masuk jadwal'], ['MK Dibuka', units.length, units.filter(u => u.dosen.length).length + ' sudah diampu']]
+        .forEach(r => r1.push([{ v: r[0], s: S.tebal('left') }, { v: r[1], s: S.sel('center', { font: { bold: true, sz: 11, color: { rgb: NAVY } } }) }, { v: r[2], s: S.sel('left') }]));
+      /* 2. Mahasiswa per prodi × kelas */
+      const r2 = kepalaS('MAHASISWA AKTIF PER PROGRAM STUDI', ['Program Studi'].concat(kelasL, ['Laki-laki', 'Perempuan', 'Jumlah']));
+      const totK = kelasL.map(() => 0); let tL = 0, tP = 0;
+      Dom.prodi().forEach(pr => { const ms = mhs.filter(m => m.Prodi === pr.Kode); if (!ms.length) return; const nk = kelasL.map((k, i) => { const n = ms.filter(m => m.Kelas === k).length; totK[i] += n; return n; }), l = ms.filter(m => m.JK === 'L').length, pp = ms.filter(m => m.JK === 'P').length; tL += l; tP += pp;
+        r2.push([{ v: pr.Nama, s: S.tebal('left', G.muda(Dom.prodiWarna(pr.Kode), 0.85)) }].concat(nk.map(n => ({ v: n, s: S.sel('center') })), [{ v: l, s: S.sel('center') }, { v: pp, s: S.sel('center') }, { v: ms.length, s: S.tebal('center') }])); });
+      r2.push([{ v: 'Jumlah', s: S.tebal('left', 'FEF3C7') }].concat(totK.map(n => ({ v: n, s: S.tebal('center', 'FEF3C7') })), [{ v: tL, s: S.tebal('center', 'FEF3C7') }, { v: tP, s: S.tebal('center', 'FEF3C7') }, { v: tL + tP, s: S.tebal('center', 'FEF3C7') }]));
+      /* 3. Per angkatan */
+      const r3 = kepalaS('MAHASISWA AKTIF PER ANGKATAN', ['Angkatan', 'Semester', 'Laki-laki', 'Perempuan', 'Jumlah']);
+      ang.forEach(a => { const l = aktif.filter(m => m.Angkatan === a && m.JK === 'L').length, pp = aktif.filter(m => m.Angkatan === a && m.JK === 'P').length; r3.push([{ v: 'Angkatan ' + a, s: S.tebal('left') }, { v: Dom.semMhs(a, perKey), s: S.sel('center') }, { v: l, s: S.sel('center') }, { v: pp, s: S.sel('center') }, { v: l + pp, s: S.tebal('center') }]); });
+      r3.push([{ v: 'Rasio: ' + pct(L, L + P) + '% L / ' + pct(P, L + P) + '% P', s: S.sub }]);
+      /* 4. Progres pengampu */
+      const r4 = kepalaS('PROGRES PENGAMPU PER ANGKATAN AKTIF', ['Angkatan / Prodi · Kelas', 'Semester', 'MK Dibuka', 'Sudah Diampu', 'Belum Diampu', 'Progres']), m4 = [];
+      ang.forEach(a => { const u = units.filter(x => x.angkatan === a), sudah = u.filter(x => x.dosen.length).length, smt = Dom.semMhs(a, perKey);
+        r4.push([{ v: 'Angkatan ' + a + ' (Tingkat ' + Dom.tingkat(smt) + ')', s: S.tebal('left', 'E0E7FF') }, { v: smt, s: S.tebal('center', 'E0E7FF') }, { v: u.length, s: S.tebal('center', 'E0E7FF') }, { v: sudah, s: S.tebal('center', 'E0E7FF') }, { v: u.length - sudah, s: S.tebal('center', 'E0E7FF') }, { v: pct(sudah, u.length) + '%', s: S.tebal('center', 'E0E7FF') }]);
+        Dom.prodi().forEach(pr2 => Dom.kelasProdi(pr2.Kode).forEach(k => { const x = u.filter(y => y.prodi === pr2.Kode && y.kelas === k.Nama); if (!x.length) return; const s2 = x.filter(y => y.dosen.length).length;
+          r4.push([{ v: '   ' + pr2.Nama + ' · ' + k.Nama, s: S.sel('left') }, { v: smt, s: S.sel('center') }, { v: x.length, s: S.sel('center') }, { v: s2, s: S.sel('center') }, { v: x.length - s2, s: S.sel('center', x.length - s2 ? { font: { bold: true, color: { rgb: 'B45309' } } } : {}) }, { v: pct(s2, x.length) + '%', s: S.sel('center') }]); })); });
+      /* 5. Beban mengajar dosen (filter layar ikut) */
+      const beban = Dom.bebanDosen(perKey);
+      const list = dosen.map(d => ({ d, mk: (beban.get(d.ID) || []).slice().sort(Dom.rombelUrut) })).filter(x => st.tanpa ? true : x.mk.length).filter(x => !st.prodi || x.mk.some(u => u.prodi === st.prodi))
+        .filter(x => !st.q || cocok(x.d.Nama + ' ' + x.d.NIDN + ' ' + x.mk.map(u => u.kur.NamaMK + ' ' + u.kur.KodeMK).join(' '), st.q)).sort((a, b) => b.mk.length - a.mk.length || norm(a.d.Nama).localeCompare(norm(b.d.Nama)));
+      const filt = [st.prodi ? 'prodi ' + Dom.prodiNama(st.prodi) : '', st.q ? 'cari "' + st.q + '"' : '', st.tanpa ? 'termasuk dosen tanpa MK' : ''].filter(Boolean).join(' · ');
+      const r5 = kepalaS('BEBAN MENGAJAR DOSEN' + (filt ? ' (' + filt + ')' : ''), ['No', 'Dosen', 'NIDN', 'Mata Kuliah yang Diampu', 'Prodi', 'Semester', 'Kelas', 'SKS', 'Jumlah SKS']), m5 = [];
+      list.forEach((x, i) => { const r0 = r5.length, n = Math.max(1, x.mk.length), tot = x.mk.reduce((a, u) => a + u.sks, 0), zebra = i % 2 ? 'FFFFFF' : 'F8FAFC';
+        for (let j = 0; j < n; j++) { const u = x.mk[j];
+          r5.push([{ v: j ? '' : i + 1, s: S.sel('center', { fill: { fgColor: { rgb: zebra } } }) }, { v: j ? '' : x.d.Nama, s: S.sel('left', { font: { bold: true, sz: 10.5 }, fill: { fgColor: { rgb: zebra } } }) }, { v: j ? '' : (x.d.NIDN || '-'), s: S.sel('center', { fill: { fgColor: { rgb: zebra } } }) },
+            u ? { v: u.kur.NamaMK, s: S.sel('left') } : { v: 'Belum mengampu mata kuliah', s: S.sel('left', { font: { italic: true, color: { rgb: '6B7280' } } }) }, { v: u ? Dom.prodiNama(u.prodi) : '', s: S.sel('left') }, { v: u ? u.smt : '', s: S.sel('center') }, { v: u ? u.kelas : '', s: S.sel('center') }, { v: u ? u.sks : '', s: S.sel('center') },
+            { v: j ? '' : tot, s: S.sel('center', { font: { bold: true, sz: 11, color: { rgb: NAVY } }, fill: { fgColor: { rgb: 'EEF2FC' } } }) }]); }
+        if (n > 1) [0, 1, 2, 8].forEach(c => m5.push({ s: { r: r0, c }, e: { r: r0 + n - 1, c } })); });
+      if (!list.length) r5.push([{ v: 'Tidak ada data dosen pada filter ini.', s: S.sub }]);
+      await G.tulis('Ringkasan ' + Dom.perLabel(perKey).replace('/', '-'), [
+        { nama: 'Ringkasan', rows: r1, lebar: [28, 16, 60] }, { nama: 'Mahasiswa per Prodi', rows: r2, lebar: [34].concat(kelasL.map(() => 14), [11, 11, 10]) },
+        { nama: 'Mahasiswa per Angkatan', rows: r3, lebar: [18, 10, 11, 11, 10] }, { nama: 'Progres Pengampu', rows: r4, merge: m4, lebar: [46, 10, 11, 13, 13, 10] },
+        { nama: 'Beban Dosen', rows: r5, merge: m5, lebar: [5, 34, 14, 40, 26, 9, 18, 6, 11] }]);
+    });
+  },
   acts: {
+    unduhPdf(b) { this.unduhPdf(b); }, unduhExcel(b) { this.unduhExcel(b); },
     mode(b) { this.st.mode = b.dataset.v; this.render(); },
     tanpa() { this.st.tanpa = true; this.render(); const t = $('.tbl', this.el); t && t.scrollIntoView({ behavior: 'smooth', block: 'center' }); },
     rinci(b) { this.st.buka[b.dataset.v] = !this.st.buka[b.dataset.v]; this.render(); },
