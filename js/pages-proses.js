@@ -800,7 +800,7 @@ defPage('ujian', {
     const w = this.w(), per = this.per();
     if (w.map && w.kotor) return w;
     w.map = new Map();
-    DB.rows('Ujian').filter(j => j.TA + ' ' + j.Semester === per && j.Jenis === this.st.jenis).forEach(j => w.map.set(j.RealisasiID, { k: j.RealisasiID, uid: j.RealisasiID, pola: j.Pola, hari: j.Hari, sesi: j.Sesi, catatan: j.Catatan, posisi: 'GRID' }));
+    DB.rows('Ujian').filter(j => j.TA + ' ' + j.Semester === per && j.Jenis === this.st.jenis).forEach(j => w.map.set(j.RealisasiID, { k: j.RealisasiID, uid: j.RealisasiID, pola: j.Pola, hari: j.Hari, sesi: j.Sesi, catatan: j.Catatan, posisi: 'GRID', pengawas: j.Pengawas || '', gabung: j.Gabung || '' }));
     return w;
   },
   hide() { GridView.lepas(); },
@@ -810,17 +810,20 @@ defPage('ujian', {
     const s = this.st, per = this.per(), po = Dom.perObj(per), adaJ = Dom.adaJadwal(per), um = Dom.unitMap(per);
     const head = kepala({ crumb: ['Proses', 'Generate Ujian', 'T.A. ' + po.ta + ' (' + po.smt + ')'], judul: 'Generate Ujian (UTS &amp; UAS)', badge: ' <span class="badge info sq">' + esc(Dom.perLabel(per)) + '</span>' + (App.periode.persiapan && per === App.periode.berjalan.key ? ' <span class="badge ok dot">Semester berjalan</span>' : ''),
       desc: 'Penyusunan jadwal ujian otomatis yang mengikuti jadwal perkuliahan. Semua mata kuliah dianggap 2 SKS (90 menit); mata kuliah tahfidz tidak ditampilkan.',
-      aksi: btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (this.isDirty() ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel" ' + (adaJ ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak" ' + (adaJ ? '' : 'disabled') + '>' + ic('printer') + 'Cetak (A4)</button><button class="btn btn-primary" data-a="generate" ' + (adaJ ? '' : 'disabled') + '>' + ic('zap') + 'Generate Ujian Otomatis</button>' });
+      aksi: btnRefresh() + '<button class="btn btn-ok" data-a="simpan" ' + (this.isDirty() ? '' : 'disabled') + '>' + ic('save') + 'Simpan</button><button class="btn" data-a="excel" ' + (adaJ ? '' : 'disabled') + '>' + ic('sheet') + 'Simpan Excel</button><button class="btn btn-accent" data-a="cetak" ' + (adaJ ? '' : 'disabled') + '>' + ic('printer') + 'Cetak (A4)</button><button class="btn" data-a="cetakKelas" ' + (adaJ ? '' : 'disabled') + ' title="Satu lembar per kelas untuk dibagikan ke grup kelas">' + ic('printer') + 'Cetak per Kelas</button><button class="btn btn-primary" data-a="generate" ' + (adaJ ? '' : 'disabled') + '>' + ic('zap') + 'Generate Ujian Otomatis</button>' });
     if (!adaJ) { this.el.innerHTML = head + this.pemilihPer() + '<div class="card card-b">' + kosong('<b>Generate Ujian aktif setelah Generate Jadwal disimpan.</b><br>Susun dan simpan jadwal perkuliahan ' + esc(Dom.perLabel(per)) + ' terlebih dahulu.<br><br><button class="btn btn-primary" data-a="nav" data-to="jadwal/reguler">' + ic('calplus') + 'Buka Generate Jadwal</button>', 'lock') + '</div>'; return; }
     const w = this.siapkan(), items = [...w.map.values()], pola = s.pola;
     const nonTahfidz = Dom.units(per).filter(u => !u.tahfidz && u.pola !== 'Smt7' && Dom.jadwalGrid(per).has(u.id)), tahfidz = Dom.units(per).filter(u => u.tahfidz && u.pola !== 'Smt7');
     const sesiUtama = items.filter(x => x.pola === 'Reguler' && (um.get(x.uid) || {}).prodi !== 'IAT'), pctUtama = pct(sesiUtama.filter(x => +x.sesi <= 2).length, sesiUtama.length);
-    const cek = Dom.periksa(items.map(x => ({ uid: x.uid, hari: x.hari, sesi: x.sesi, pola: x.pola })), per, null, true);
+    const cek = Dom.periksa(items.map(x => ({ uid: x.uid, hari: x.hari, sesi: x.sesi, pola: x.pola, gabung: x.gabung || '' })), per, null, true);
+    /* (v1.12) pengawas yang sama di dua ruang pada slot yang sama (kecuali satu grup gabung ujian) */
+    const pgw = new Map(); items.forEach(x => { if (!x.pengawas) return; const k = x.pengawas + '|' + x.pola + '|' + x.hari + '|' + x.sesi; if (!pgw.has(k)) pgw.set(k, []); pgw.get(k).push(x); });
+    pgw.forEach(l => { if (new Set(l.map(x => x.gabung || x.k)).size < 2) return; l.forEach(x => { const kk = x.uid + '#' + x.hari + '|' + x.sesi; if (!cek.masalah.has(kk)) cek.masalah.set(kk, []); cek.masalah.get(kk).push('Pengawas ' + Dom.pengawasNama(x.pengawas) + ' juga mengawasi kelas lain di slot ini'); }); });
     const slots = Dom.ujianSlots(pola), itP = items.filter(x => x.pola === pola);
     const rombel = [...new Map(itP.map(x => um.get(x.uid)).filter(Boolean).map(u => [u.rombel, u])).values()].sort(Dom.rombelUrut).map(u => ({ key: u.rombel, label: u.prodi + ' · Smt ' + u.smt + ' (' + u.kelas + ')', sub: Dom.prodiNama(u.prodi), warna: Dom.prodiWarna(u.prodi) }));
     const isi = new Map(); itP.forEach(x => { const u = um.get(x.uid); if (!u) return; const k = u.rombel + '#' + x.hari + '|' + x.sesi; if (!isi.has(k)) isi.set(k, []); isi.get(k).push(x); });
     const kartu = (x) => { const u = um.get(x.uid); if (!u) return ''; const m = cek.masalah.get(x.uid + '#' + x.hari + '|' + x.sesi) || [];
-      return '<div class="sgc' + (m.length ? ' konflik' : '') + (/BENTROK/.test(x.catatan || '') ? ' warn' : '') + '" data-k="' + attr(x.k) + '" style="--dc:' + Dom.warnaDosen(u.dosen[0]) + '" title="' + attr(u.kur.NamaMK + (x.catatan ? '\n' + x.catatan : '') + (m.length ? '\n⚠ ' + m.join('\n⚠ ') : '')) + '"><div class="top"><span class="sks">2 SKS · 90 Mnt</span>' + (u.gabung ? '<span class="flag gb">Gabung</span>' : '') + '</div><div class="mk">' + esc(u.kur.NamaMK) + '</div><div class="ds">Penguji: ' + esc(Dom.dosenTeks(u, ' & ')) + '</div>' + (x.catatan ? '<div class="t-sub" style="font-size:10px">' + esc(x.catatan) + '</div>' : '') + (m.length ? '<div class="why">⚠ ' + esc(m[0]) + '</div>' : '') + '</div>'; };
+      return '<div class="sgc' + (m.length ? ' konflik' : '') + (/BENTROK/.test(x.catatan || '') ? ' warn' : '') + '" data-k="' + attr(x.k) + '" style="--dc:' + Dom.warnaDosen(u.dosen[0]) + '" title="' + attr(u.kur.NamaMK + (x.catatan ? '\n' + x.catatan : '') + (m.length ? '\n⚠ ' + m.join('\n⚠ ') : '')) + '"><div class="top"><span class="sks">2 SKS · 90 Mnt</span>' + (u.gabung ? '<span class="flag gb">Gabung</span>' : '') + (x.gabung ? '<span class="flag gb uj-gb" title="' + attr('Gabung ujian dengan ' + this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + '-' + uy.smt + ' ' + uy.kelas + (uy.kur.KodeMK !== u.kur.KodeMK ? ' · ' + uy.kur.NamaMK : '') : ''; }).join(', ')) + '">Gabung Ujian</span>' : '') + '</div><div class="mk">' + esc(u.kur.NamaMK) + '</div><div class="ds">Penguji: ' + esc(Dom.dosenTeks(u, ' & ')) + '</div>' + (x.pengawas ? '<div class="ds uj-pgw" title="' + attr('Pengawas: ' + Dom.pengawasNama(x.pengawas)) + '">' + ic('user', 'ic-sm') + '<span>' + esc(Dom.pengawasNama(x.pengawas)) + '</span></div>' : '') + (x.catatan ? '<div class="t-sub" style="font-size:10px">' + esc(x.catatan) + '</div>' : '') + (m.length ? '<div class="why">⚠ ' + esc(m[0]) + '</div>' : '') + '</div>'; };
     this._items = w.map;
     this.el.innerHTML = head + this.pemilihPer() +
       '<div class="tabcards"><button class="' + (s.jenis === 'UTS' ? 'on' : '') + '" data-a="jenis" data-v="UTS"><span class="ik">' + ic('filetext') + '</span><span><b>UTS (Ujian Tengah Semester)</b><small>' + ((this.st.kerja[per + '|UTS'] || {}).kotor ? 'Belum disimpan' : DB.rows('Ujian').some(j => j.TA + ' ' + j.Semester === per && j.Jenis === 'UTS') ? 'Tersimpan' : 'Belum disusun') + '</small></span></button>' +
@@ -853,16 +856,77 @@ defPage('ujian', {
       hari.map(h => '<button class="chip' + (m.has(h) ? ' merah on' : '') + '" data-a="merahTgl" data-v="' + attr(h) + '">' + esc(h) + '</button>').join('') + '</div>';
   },
   jatuh(it, t) {
-    const w = this.w(), um = Dom.unitMap(this.per()), [hari, sesi] = t.slot.split('|'), u = um.get(it.uid);
-    const occ = [...w.map.values()].filter(x => x.k !== it.k && x.pola === it.pola && x.hari === hari && String(x.sesi) === sesi && (um.get(x.uid) || {}).rombel === u.rombel);
+    const [hari, sesi] = t.slot.split('|');
+    /* (v1.12) kartu gabung ujian ikut pindah ke slot yang sama (masing-masing di baris kelasnya) */
+    [it].concat(this.anggotaGabung(it)).forEach(x => this.pindahKe(x, hari, sesi));
+    this.w().kotor = true; this.render();
+  },
+  /** Pindahkan satu kartu ke hari|sesi di baris kelasnya; kartu yang menempati slot itu ditukar ke posisi lama. */
+  pindahKe(it, hari, sesi) {
+    const w = this.w(), um = Dom.unitMap(this.per()), u = um.get(it.uid); if (!u) return;
+    if (it.hari === hari && String(it.sesi) === String(sesi)) return;
+    const occ = [...w.map.values()].filter(x => x.k !== it.k && x.pola === it.pola && x.hari === hari && String(x.sesi) === String(sesi) && (um.get(x.uid) || {}).rombel === u.rombel);
     const lama = { hari: it.hari, sesi: it.sesi };
-    it.hari = hari; it.sesi = sesi; it.catatan = 'Diatur manual';
+    it.hari = hari; it.sesi = String(sesi); it.catatan = 'Diatur manual';
     occ.forEach(x => { x.hari = lama.hari; x.sesi = lama.sesi; });
+  },
+  /** (v1.12) Gabung khusus ujian: anggota lain satu grup. */
+  anggotaGabung(it) { return it && it.gabung ? [...this.w().map.values()].filter(x => x.k !== it.k && x.gabung === it.gabung) : []; },
+  /** Kandidat gabung ujian — mode 'kelas': MK sama di kelas lain; 'mk': MK lain (kelas lain) dengan penguji (dosen 1) sama. Pola harus sama. */
+  kandGabung(it, mode) {
+    const um = Dom.unitMap(this.per()), u = um.get(it.uid), kode = (x) => String(x.kur.KodeMK || '').toUpperCase();
+    return [...this.w().map.values()].filter(x => x.k !== it.k && x.pola === it.pola).map(x => ({ x, u: um.get(x.uid) }))
+      .filter(o => o.u && o.u.rombel !== u.rombel && (mode === 'kelas' ? (kode(o.u) === kode(u) || norm(o.u.kur.NamaMK) === norm(u.kur.NamaMK)) : (kode(o.u) !== kode(u) && o.u.dosen[0] && o.u.dosen[0] === u.dosen[0])))
+      .sort((a, b) => Dom.rombelUrut(a.u, b.u));
+  },
+  async gabungUjian(it, mode) {
+    const per = this.per(), um = Dom.unitMap(per), u = um.get(it.uid), kand = this.kandGabung(it, mode), g0 = it.gabung || '';
+    if (!kand.length && !g0) return toast(mode === 'kelas' ? 'Tidak ada kelas lain dengan mata kuliah yang sama di pola ' + it.pola + '.' : 'Tidak ada mata kuliah lain (kelas lain) dengan penguji ' + (Dom.dosenTeks(u) || '—') + ' di pola ' + it.pola + '.', 'warn');
+    const slot = (x) => x.hari + ' S' + x.sesi;
+    const pilih = await new Promise(res => { let hasil = null;
+      Modal.buka({ title: mode === 'kelas' ? 'Atur gabung kelas (ujian)' : 'Atur gabung MK (ujian · penguji sama)', sub: esc(u.kur.NamaMK) + ' · ' + esc(Dom.rombelLabel(u.prodi, u.angkatan, u.kelas, per, true)) + ' · ' + esc(this.st.jenis), icon: 'merge', size: 'lg',
+        body: '<div class="alert info" style="margin-bottom:10px">' + ic('merge') + '<div>Kartu yang dicentang diujikan <b>bersama pada slot yang sama</b> (' + esc(slot(it)) + ') dan tidak dihitung bentrok penguji. Hanya berlaku untuk jadwal ' + esc(this.st.jenis) + ' ini — jadwal kuliah &amp; Realisasi Kurikulum tidak berubah.</div></div>' +
+          (kand.length ? '<div class="stack" style="gap:8px">' + kand.map(o => '<label class="chk card card-b" style="padding:10px 12px"><input type="checkbox" value="' + attr(o.x.k) + '" ' + (g0 && o.x.gabung === g0 ? 'checked' : '') + '><div style="flex:1;min-width:0"><b>' + esc(o.u.kur.NamaMK) + '</b> <span class="badge sq mono">' + esc(o.u.kur.KodeMK) + '</span><div class="t-sub">' + esc(Dom.rombelLabel(o.u.prodi, o.u.angkatan, o.u.kelas, per, true)) + ' · sekarang ' + esc(slot(o.x)) + ' · penguji ' + esc(Dom.dosenTeks(o.u) || '—') + (o.x.gabung && o.x.gabung !== g0 ? ' · <span style="color:var(--accent-h)">sudah di grup gabung lain</span>' : '') + '</div></div></label>').join('') + '</div>' : '<p class="muted">Tidak ada kandidat lain.</p>') +
+          (g0 ? '<div class="help" style="margin-top:8px">Hapus semua centang lalu Simpan untuk melepas gabung.</div>' : ''),
+        foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('merge') + 'Simpan Gabung</button>',
+        acts: { ok: (b, e, m) => { hasil = $$('input[type=checkbox]:checked', m.el).map(i => i.value); if (!hasil.length && !g0) { hasil = null; return toast('Pilih minimal satu.', 'warn'); } m.close(); } }, onClose: () => res(hasil) });
+    });
+    if (pilih === null) return;
+    const w = this.w(), g = g0 || ('U' + it.uid), lama = this.anggotaGabung(it);
+    lama.forEach(x => { if (!pilih.includes(x.k)) x.gabung = ''; });
+    if (!pilih.length) it.gabung = '';
+    else { it.gabung = g; pilih.forEach(k => { const x = w.map.get(k); if (!x) return; x.gabung = g; this.pindahKe(x, it.hari, it.sesi); }); }
     w.kotor = true; this.render();
+    toast(pilih.length ? 'Gabung ujian diatur: ' + (pilih.length + 1) + ' kartu di ' + slot(it) + '. Tekan Simpan.' : 'Gabung ujian dilepas. Tekan Simpan.');
+  },
+  /** (v1.12) Pengawas ujian: pilih dari daftar dosen atau tulis manual; boleh diterapkan ke semua kartu gabung. */
+  pengawasDialog(it, manual) {
+    const per = this.per(), u = Dom.unitMap(per).get(it.uid), ang = this.anggotaGabung(it), cur = it.pengawas || '', curId = DB.get('Dosen', 'ID', cur) ? cur : '';
+    Modal.buka({ title: manual ? 'Tulis manual pengawas' : 'Ganti pengawas', sub: esc(u.kur.NamaMK) + ' · ' + esc(Dom.rombelLabel(u.prodi, u.angkatan, u.kelas, per, true)) + ' · ' + esc(it.hari + ' S' + it.sesi), icon: 'user',
+      body: '<div class="stack">' + (manual
+          ? '<div class="field"><label>Nama pengawas</label><input class="input" id="pg-teks" maxlength="120" value="' + attr(curId ? '' : cur) + '" placeholder="mis. Ust. Ahmad (staf), atau nama dosen tamu"><span class="help">Untuk pengawas yang tidak ada di daftar dosen. Kosongkan lalu Simpan untuk menghapus.</span></div>'
+          : '<div class="field"><label>Pengawas (dari daftar dosen)</label><select class="input" id="pg-ds"><option value="">— tanpa pengawas —</option>' + opsi(Dom.dosen().map(d => ({ v: d.ID, l: d.Nama })), curId) + '</select>' + (cur && !curId ? '<span class="help">Saat ini (ditulis manual): <b>' + esc(cur) + '</b></span>' : '') + '</div>') +
+        (ang.length ? '<label class="chk"><input type="checkbox" id="pg-gb" checked> Terapkan juga ke ' + ang.length + ' kartu gabung ujian</label>' : '') + '</div>',
+      foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('save') + 'Simpan</button>',
+      acts: { ok: (b, e, m) => {
+        const v = manual ? $('#pg-teks', m.el).value.trim().slice(0, 120) : $('#pg-ds', m.el).value, semua = ang.length && $('#pg-gb', m.el) && $('#pg-gb', m.el).checked;
+        [it].concat(semua ? ang : []).forEach(x => { x.pengawas = v; });
+        this.w().kotor = true; m.close(); this.render(); toast(v ? 'Pengawas diatur: ' + Dom.pengawasNama(v) + ' — tekan Simpan.' : 'Pengawas dihapus — tekan Simpan.');
+      } } });
   },
   menu(it, x, y) {
     const per = this.per(), u = Dom.unitMap(per).get(it.uid); if (!u) return;
-    Ctx.buka(x, y, [{ head: u.kur.NamaMK }, { label: 'Ganti penguji / dosen…', icon: 'user', fn: () => Pages.jadwal.gantiDosen(u, per) }].concat(per === App.periode.disusun.key ? [{ label: 'Lihat di Realisasi Kurikulum', icon: 'ext', fn: () => App.nav('realisasi', { q: u.kur.KodeMK }) }] : []));
+    const kelasGb = it.gabung && this.anggotaGabung(it).some(y => (Dom.unitMap(per).get(y.uid) || { kur: {} }).kur.KodeMK === u.kur.KodeMK);
+    Ctx.buka(x, y, [{ head: u.kur.NamaMK + (it.pengawas ? ' · pengawas ' + Dom.pengawasNama(it.pengawas) : '') },
+      { label: kelasGb ? 'Atur gabung kelas…' : 'Gabung kelas (MK sama, kelas lain)…', icon: 'merge', fn: () => this.gabungUjian(it, 'kelas') },
+      { label: it.gabung && !kelasGb ? 'Atur gabung MK…' : 'Gabung MK lain · penguji sama…', icon: 'merge', fn: () => this.gabungUjian(it, 'mk'), dis: !u.dosen.length },
+      it.gabung ? { label: 'Lepas gabung ujian', icon: 'x', fn: () => { const ang = this.anggotaGabung(it); [it].concat(ang.length === 1 ? ang : []).forEach(z => { z.gabung = ''; }); this.w().kotor = true; this.render(); } } : null,
+      { sep: true },
+      { label: it.pengawas ? 'Ganti pengawas…' : 'Pilih pengawas…', icon: 'usercheck', fn: () => this.pengawasDialog(it, false) },
+      { label: 'Tulis manual pengawas…', icon: 'edit', fn: () => this.pengawasDialog(it, true) },
+      it.pengawas ? { label: 'Hapus pengawas', icon: 'trash', fn: () => { it.pengawas = ''; this.w().kotor = true; this.render(); } } : null,
+      { sep: true },
+      { label: 'Ganti penguji / dosen…', icon: 'user', fn: () => Pages.jadwal.gantiDosen(u, per) }].concat(per === App.periode.disusun.key ? [{ label: 'Lihat di Realisasi Kurikulum', icon: 'ext', fn: () => App.nav('realisasi', { q: u.kur.KodeMK }) }] : []).filter(Boolean));
   },
   acts: {
     jenis(b) { this.st.jenis = b.dataset.v; this.render(); },
@@ -879,15 +943,19 @@ defPage('ujian', {
       if (w.map && w.map.size && !(await konfirmasi('Susun ulang jadwal ' + this.st.jenis + '? Pengaturan manual akan diganti hasil otomatis.', { ok: 'Generate', icon: 'zap' }))) return;
       const r = await denganSibuk(b, 'Menyusun…', () => api('ujian.generate', { jenis: this.st.jenis, periode: this.per() }));
       if (!r.success) return;
-      w.map = new Map(); r.data.entri.forEach(e => w.map.set(e.RealisasiID, { k: e.RealisasiID, uid: e.RealisasiID, pola: e.Pola, hari: e.Hari, sesi: String(e.Sesi), catatan: e.Catatan, posisi: 'GRID' }));
+      const lama = w.map || new Map();
+      w.map = new Map(); r.data.entri.forEach(e => { const o = lama.get(e.RealisasiID) || {}; w.map.set(e.RealisasiID, { k: e.RealisasiID, uid: e.RealisasiID, pola: e.Pola, hari: e.Hari, sesi: String(e.Sesi), catatan: e.Catatan, posisi: 'GRID', pengawas: o.pengawas || '', gabung: o.gabung || '' }); });
+      /* (v1.12) pengawas & gabung ujian dipertahankan; anggota gabung diselaraskan ke slot kartu pertamanya */
+      const grup = new Map(); [...w.map.values()].forEach(x => { if (!x.gabung) return; if (!grup.has(x.gabung)) grup.set(x.gabung, []); grup.get(x.gabung).push(x); });
+      grup.forEach(l => { if (l.length < 2 || l.some(x => x.pola !== l[0].pola)) { l.forEach(x => { x.gabung = ''; }); return; } l.slice(1).forEach(x => this.pindahKe(x, l[0].hari, l[0].sesi)); });
       w.kotor = true; this.render(); toast(r.message + ' Periksa lalu tekan Simpan.');
     },
     simpan(b) { this.simpan(b); },
     async excel() {
       const per = this.per(), um = Dom.unitMap(per), items = [...this.siapkan().map.values()];
-      const rows = [['Jenis', 'Pola', 'Hari', 'Sesi', 'Jam', 'Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'Penguji', 'Catatan']];
-      items.sort((a, b) => (URUT_HARI[a.hari] || 9) - (URUT_HARI[b.hari] || 9) || a.sesi - b.sesi).forEach(x => { const u = um.get(x.uid); if (!u) return; rows.push([this.st.jenis, x.pola, x.hari, x.sesi, Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), x.catatan || '']); });
-      await Excel.tulis('Jadwal ' + this.st.jenis + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: this.st.jenis, rows, lebar: [6, 9, 9, 5, 13, 24, 16, 5, 10, 36, 32, 30] }]);
+      const rows = [['Jenis', 'Pola', 'Hari', 'Sesi', 'Jam', 'Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'Penguji', 'Pengawas', 'Gabung Ujian', 'Catatan']];
+      items.sort((a, b) => (URUT_HARI[a.hari] || 9) - (URUT_HARI[b.hari] || 9) || a.sesi - b.sesi).forEach(x => { const u = um.get(x.uid); if (!u) return; rows.push([this.st.jenis, x.pola, x.hari, x.sesi, Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), Dom.pengawasNama(x.pengawas), this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + ' Smt ' + uy.smt + ' ' + uy.kelas : ''; }).join(', '), x.catatan || '']); });
+      await Excel.tulis('Jadwal ' + this.st.jenis + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: this.st.jenis, rows, lebar: [6, 9, 9, 5, 13, 24, 16, 5, 10, 36, 32, 26, 28, 30] }]);
     },
     cetak() {
       const per = this.per(), jenis = this.st.jenis, items = [...this.siapkan().map.values()];
@@ -895,12 +963,36 @@ defPage('ujian', {
       const pola = ['Reguler', 'Hybrid'].filter(p => items.some(x => x.pola === p));
       Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis, sub: Dom.perLabel(per) + ' · satu lembar A4 per pola', periode: per, folder: 'Ujian', prefix: 'UJN', jenis: 'UJIAN', namaFile: 'Jadwal ' + jenis + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false,
         buat: (ctx) => pola.map(p => Doc.jadwalSeluruh(p, per, ctx, { ujian: true, jenis, entri: items.filter(x => x.pola === p).map(x => ({ RealisasiID: x.uid, Hari: x.hari, Sesi: x.sesi })) })), dok: { judul: 'Jadwal ' + jenis + ' ' + Dom.perLabel(per), ringkasan: { jenis_ujian: jenis } } });
+    },
+    /** (v1.12) Cetak jadwal ujian per kelas — satu lembar per kelas (PDF terpisah, siap dibagikan ke grup kelas). */
+    async cetakKelas() {
+      const per = this.per(), jenis = this.st.jenis, um = Dom.unitMap(per), items = [...this.siapkan().map.values()].filter(x => um.get(x.uid));
+      if (!items.length) return toast('Belum ada jadwal ' + jenis + '. Jalankan Generate Ujian.', 'warn');
+      const rbs = [...new Map(items.map(x => um.get(x.uid)).map(u => [u.rombel, { key: u.rombel, prodi: u.prodi, angkatan: u.angkatan, kelas: u.kelas, pola: u.pola }])).values()].sort(Dom.rombelUrut);
+      const pu = Pages['cetak-hadir-ujian'], mulai0 = pu && pu.mulai ? pu.mulai(per, jenis) : '';
+      const pilih = await new Promise(res => { let hasil = null;
+        Modal.buka({ title: 'Cetak Jadwal ' + jenis + ' per Kelas', sub: Dom.perLabel(per) + ' · satu lembar A4 per kelas', icon: 'printer', size: 'lg',
+          body: '<div class="fgrid c2"><div class="field"><label>Pekan ujian mulai (Senin)</label><input type="date" class="input" id="ck-mulai" value="' + attr(mulai0) + '"><span class="help">Untuk menulis tanggal di samping hari. Kosongkan bila tanpa tanggal.</span></div>' +
+            '<div class="field"><label>&nbsp;</label><label class="chk"><input type="checkbox" id="ck-semua" checked> <b>Pilih semua kelas (' + rbs.length + ')</b></label></div></div>' +
+            (this.isDirty() ? '<div class="alert warn" style="margin:8px 0">' + ic('alert') + '<div>Ada perubahan yang belum disimpan — yang dicetak adalah jadwal di layar.</div></div>' : '') +
+            '<div class="ck-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;margin-top:8px">' + rbs.map(r => '<label class="chk card card-b" style="padding:8px 10px"><input type="checkbox" class="ck-rb" value="' + attr(r.key) + '" checked><span>' + dotProdi(r.prodi) + ' ' + esc(Dom.rombelLabel(r.prodi, r.angkatan, r.kelas, per, true)) + (Doc.mahad(r.kelas) ? ' <span class="badge sq">عربي</span>' : '') + ' <small class="faint">(' + items.filter(x => um.get(x.uid).rombel === r.key).length + ' MK)</small></span></label>').join('') + '</div>' +
+            '<div class="help" style="margin-top:8px">Kelas Ma\'had Aly dicetak berbahasa Arab (dapat diatur di Tata Letak). Di pratinjau tersedia <b>Unduh Terpisah (ZIP)</b> — satu PDF per kelas.</div>',
+          foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('eye') + 'Pratinjau &amp; Cetak</button>',
+          onChange: (e, m) => { if (e.target.id === 'ck-semua') $$('.ck-rb', m.el).forEach(c => { c.checked = e.target.checked; }); },
+          acts: { ok: (b, e, m) => { const k = $$('.ck-rb:checked', m.el).map(c => c.value); if (!k.length) return toast('Pilih minimal satu kelas.', 'warn'); hasil = { k, mulai: $('#ck-mulai', m.el).value }; m.close(); } }, onClose: () => res(hasil) });
+      });
+      if (!pilih) return;
+      const semua = items.map(x => ({ uid: x.uid, pola: x.pola, hari: x.hari, sesi: x.sesi, pengawas: x.pengawas || '', gabung: x.gabung || '' })), l = rbs.filter(r => pilih.k.includes(r.key));
+      const mulai = pilih.mulai ? isoTgl(Doc.senin(pilih.mulai)) : '';
+      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis + ' per Kelas', sub: l.length + ' kelas · ' + Dom.perLabel(per) + ' · A4 Portrait', periode: per, folder: 'Ujian', prefix: 'UJK', jenis: 'JADWAL_UJIAN_KELAS', orientasi: 'portrait', bisaOrientasi: false,
+        simpan: 'per', tata: 'UJIAN_KELAS', namaFile: 'Jadwal ' + jenis + ' per Kelas — ' + Dom.perLabel(per).replace('/', '-'),
+        buat: (ctx) => l.map(rb => Doc.jadwalUjianKelas(rb, per, { jenis, mulai, semua, entri: semua.filter(x => um.get(x.uid).rombel === rb.key) }, ctx)) });
     }
   },
   async simpan(btn) {
     for (const kunci of this.kerjaKotor()) {
       const w = this.st.kerja[kunci], [periode, jenis] = kunci.split('|');
-      const entri = [...w.map.values()].map(x => ({ RealisasiID: x.uid, Pola: x.pola, Hari: x.hari, Sesi: x.sesi, Catatan: x.catatan || '' }));
+      const entri = [...w.map.values()].map(x => ({ RealisasiID: x.uid, Pola: x.pola, Hari: x.hari, Sesi: x.sesi, Catatan: x.catatan || '', Pengawas: x.pengawas || '', Gabung: x.gabung || '' }));
       const kirim = (pk) => api('ujian.simpan', { jenis, periode, entri, base: { Ujian: DB.ver.Ujian }, paksa: !!pk }, { silent: true });
       let r = await denganSibuk(btn, 'Menyimpan…', () => kirim(false));
       if (r.code === 'CONFLICT') r = await tanganiKonflik(r, () => kirim(true));

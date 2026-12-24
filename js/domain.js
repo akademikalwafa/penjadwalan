@@ -200,6 +200,7 @@ const Dom = {
         if (a.u.id === b.u.id) continue;
         if (((a.e.pola || a.u.pola) === 'Smt7') !== ((b.e.pola || b.u.pola) === 'Smt7')) continue;   /* (v1.9) Semester 7 (Juni–Agustus) terpisah penuh */
         if (a.u.gabung && a.u.gabung === b.u.gabung) continue;
+        if (a.e.gabung && a.e.gabung === b.e.gabung) continue;   /* (v1.12) gabung khusus ujian */
         if (a.u.tahfidz && b.u.tahfidz) continue;
         bentrok++;
         const nm = this.namaPendek(this.dosenNama(a.u.dosen.find(x => b.u.dosen.includes(x))));
@@ -210,6 +211,8 @@ const Dom = {
     return { masalah, bentrok };
   },
   namaPendek(n) { return String(n || '').replace(/,.*$/, '').trim(); },
+  /** (v1.12) Pengawas ujian: ID dosen → nama, selain itu teks yang ditulis manual. */
+  pengawasNama(v) { return v ? (this.dosenNama(v) || String(v)) : ''; },
   adaArab(s) { return /[؀-ۿ]/.test(String(s || '')); }
 };
 /* (v1.6) Realisasi semester lampau — boot hanya memuat periode berjalan & disusun, periode lain dimuat saat dibutuhkan

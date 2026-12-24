@@ -812,3 +812,11 @@ body.ada-sb #main { padding-bottom: 110px; }
 .unduh-kaki { margin-top: 12px; text-align: right; font-size: 11.5px; color: #64748B; }
 .unduh-ringkasan .tbl-wrap { overflow: visible; }
 .unduh-ringkasan .tbl td { vertical-align: top; }
+
+/* v1.12 · baris tidak dicentang (cetak terpilih) & kartu ujian (pengawas / gabung ujian) */
+.tbl tr.faint-row td { opacity: .5; }
+.tbl tr.faint-row td:first-child, .tbl tr.faint-row td:last-child { opacity: 1; }
+.sgc .uj-pgw { color: var(--ok, #15803d); font-weight: 600; display: flex; align-items: center; gap: 3px; min-width: 0; }
+.sgc .uj-pgw span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sgc .uj-pgw .ic { width: 11px; height: 11px; flex: none; }
+.sgc .flag.uj-gb { background: color-mix(in srgb, var(--accent, #f59e0b) 22%, transparent); color: var(--accent-h, #b45309); }

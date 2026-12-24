@@ -493,3 +493,27 @@
 .cv .cv-nama { align-self: center; min-width: 78%; max-width: 100%; text-align: center; border: .14em solid #1B2B4B; border-radius: 999px; background: #FFFDF8; padding: .4em 1.8em .45em; font-family: Georgia, Cambria, serif; font-weight: 700; font-size: 2em; line-height: 1.2; color: #1B2B4B; margin-top: -.2em; }
 .cv .cv-orn { margin-top: .1em; padding: 0 4em; }
 .cv .cv-orn svg { width: 2.3em; height: 2.3em; flex: none; }
+/* v1.12 · jadwal ujian per kelas (Latin & Arab Ma'had Aly) */
+.jd.ujk table.g td { text-align: left; }
+.jd.ujk table.g td.c, .jd.ujk table.g td.jm { text-align: center; }
+.jd.ujk table.g td.hr { text-align: center; width: auto; }
+.jd.ujk table.g td.hr small { display: block; font-weight: 600; color: #92400E; font-size: .8em; letter-spacing: 0; margin-top: .15em; }
+.jd.ujk table.g td.jm { font-family: ui-monospace, Menlo, monospace; font-size: .86em; white-space: nowrap; }
+.jd.ujk table.g td.mkc .mk { font-weight: 700; display: block; }
+.jd.ujk table.g td.mkc .ar { display: block; }
+.jd.ujk table.g td.mkc .ds { display: block; color: #92400E; font-size: .8em; margin-top: .15em; }
+.jd.ujk .kosongp { color: #C4C4C4; }
+.jd.ujk td.kosong { text-align: center !important; color: #9CA3AF; font-style: italic; }
+.jd.ma.ujk .ar-t td.hr { background: #E2EFDA; font-weight: 700; }
+.jd.ma.ujk .ar-t td.hr small { display: block; font-size: .78em; font-weight: 400; color: #374151; }
+.jd.ma.ujk .ar-t td.jm { white-space: nowrap; }
+.jd.ma.ujk .ar-t td.mkc .mk { font-weight: 700; }
+/* v1.12 · kehadiran ujian kelas Ma'had Aly berbahasa Arab */
+.hu table.t th.hr.ar { font-family: 'Amiri', 'Noto Naskh Arabic', 'Traditional Arabic', serif; font-size: 1.02em; letter-spacing: 0; }
+.hu table.t tr.mkr th.ar .m, .hu table.t tr.mkr th.ar .ds { font-family: 'Amiri', 'Noto Naskh Arabic', 'Traditional Arabic', serif; }
+.hu table.t tr.mkr th.ar .m { font-size: .95em; font-weight: 700; line-height: 1.35; }
+.hu table.t tr.mkr th.ar .ds { font-size: .85em; line-height: 1.3; }
+.jd.ma.ujk .ar-t td.jm { font-size: .95em; letter-spacing: 0; }
+.jd.ma.ujk .ar-t td.ds { font-size: .9em; line-height: 1.35; }
+.jd.ma.ujk .ar-t td.ds bdi { font-family: Inter, Arial, sans-serif; font-size: .9em; }
+.jd.ma.ujk .ar-t .kosongp { color: #C4C4C4; }

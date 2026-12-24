@@ -61,7 +61,7 @@ const Cetak = {
       '<div class="row gap-s"><button class="btn btn-sm btn-icon" data-pv="zout" title="Perkecil">' + ic('minus', 'ic-sm') + '</button><span class="mono" id="pv-zoom" style="min-width:46px;text-align:center">100%</span><button class="btn btn-sm btn-icon" data-pv="zin" title="Perbesar">' + ic('plus', 'ic-sm') + '</button><button class="btn btn-sm" data-pv="fit">Pas</button></div>' +
       '<span class="muted" id="pv-hal"></span>' +
       (o.tata ? '<button class="btn" data-pv="tata" id="pv-tata-btn">' + ic('layers') + 'Tata Letak</button>' : '') +
-      '<button class="btn btn-soft" data-pv="unduh">' + ic('download') + 'Unduh PDF</button><button class="btn btn-accent" data-pv="cetak">' + ic('printer') + 'Cetak</button><button class="btn" data-pv="tutup">Tutup</button></div>' +
+      '<span id="pv-zipw"></span><button class="btn btn-soft" data-pv="unduh">' + ic('download') + 'Unduh PDF</button><button class="btn btn-accent" data-pv="cetak">' + ic('printer') + 'Cetak</button><button class="btn" data-pv="tutup">Tutup</button></div>' +
       '<div class="pv-main"><div class="pv-body" id="pv-body"><div class="pv-pages" id="pv-pages"><div class="splash-in" style="color:#fff;padding:60px"><div class="spin"></div>Menyusun dokumen…</div></div></div>' +
       (o.tata ? '<aside class="pv-tata hidden" id="pv-tata"></aside>' : '') + '</div>' +
       '<div class="pv-foot" id="pv-foot"></div>';
@@ -86,8 +86,10 @@ const Cetak = {
     if (!pages) return;
     pages.innerHTML = $$('.a4', stage).map(pg => '<div class="pv-page-wrap">' + pg.outerHTML + '</div>').join('') || '<div class="empty" style="color:#fff">' + ic('info') + '<div>Tidak ada dokumen untuk dicetak.</div></div>';
     $('#pv-hal').textContent = info.length + ' lembar A4';
+    /* (v1.12) beberapa dokumen → bisa diunduh terpisah (satu PDF per dokumen dalam satu ZIP) */
+    const zw = $('#pv-zipw'); if (zw) zw.innerHTML = st.docs.length > 1 ? '<button class="btn" data-pv="zip" title="Satu PDF per dokumen (mis. per dosen), dikemas dalam satu berkas ZIP">' + ic('files') + 'Unduh Terpisah (' + st.docs.length + ' PDF · ZIP)</button>' : '';
     const minFs = info.length ? Math.min.apply(null, info.map(x => x.fs)) : 0, semuaOk = info.every(x => x.ok);
-    $('#pv-foot').innerHTML = '<span class="badge ' + (semuaOk ? 'ok' : 'warn') + '">' + ic(semuaOk ? 'okc' : 'alert', 'ic-sm') + (semuaOk ? 'Setiap dokumen muat 1 lembar A4' : 'Ada lembar yang isinya terlalu padat — huruf sudah di batas bawah') + '</span>' +
+    $('#pv-foot').innerHTML = '<span class="badge ' + (semuaOk ? 'ok' : 'warn') + '">' + ic(semuaOk ? 'okc' : 'alert', 'ic-sm') + (semuaOk ? 'Setiap halaman muat 1 lembar A4' : 'Ada lembar yang isinya terlalu padat — huruf sudah di batas bawah') + '</span>' +
       '<span>Huruf terkecil ±' + (minFs * 0.75).toFixed(1) + ' pt</span><span>Margin 10 mm</span><span id="pv-drive" class="sp"></span>' +
       '<span class="faint">PDF disimpan otomatis ke Drive: ' + esc(Dom.perLabel(st.o.periode)) + ' / ' + esc(st.o.folder || 'Jadwal') + '</span>';
     if (!st.zoom) this.zoomPas(); else this.terapZoom();
@@ -119,6 +121,36 @@ const Cetak = {
       if (a === 'cetak') { window.print(); this.simpanLatar(false); }
       else await denganSibuk(btn, 'Membuat PDF…', () => this.simpanLatar(true));
     }
+    if (a === 'zip') {
+      if (st.docs.length < 2) return;
+      if (st.o.sebelum) { const r = await denganSibuk(btn, 'Menyiapkan…', () => st.o.sebelum(st.docs)); if (r === false) return; if (r && r.rebuild) await this.render(); }
+      await denganSibuk(btn, 'Membuat PDF…', () => this.unduhZip());
+    }
+  },
+  /** (v1.12) Satu PDF per dokumen → ZIP diunduh; bila mode simpan per dokumen, tiap PDF juga disimpan ke Drive. */
+  async unduhZip() {
+    const st = this.st; if (!st) return;
+    const o = st.o, stage = $('#print-stage'), semua = $$('.a4', stage), drv = $('#pv-drive'), berkas = [];
+    const tulis = (t) => { const el = $('#pv-drive'); if (el) el.innerHTML = t; };
+    try {
+      for (let i = 0; i < st.docs.length; i++) {
+        tulis('<span class="spin spin-sm"></span> Membuat PDF ' + (i + 1) + '/' + st.docs.length + '…');
+        const pg = semua.filter(p => p.dataset.doc === String(i)); if (!pg.length) continue;
+        berkas.push({ d: st.docs[i], nama: (st.docs[i].nama || st.docs[i].judul || 'Dokumen ' + (i + 1)) + '.pdf', blob: await this.pdfDari(pg) });
+      }
+      const zip = await Zip.buat(berkas);
+      unduhBlob(zip, (o.namaFile || o.judul || 'Dokumen').replace(/^Pratinjau — /, '') + ' (' + berkas.length + ' PDF).zip');
+      this._zipTerakhir = berkas.map(b => b.nama);
+      if (o.tanpaDrive || o.simpan !== 'per') { tulis(''); toast(berkas.length + ' PDF terpisah diunduh dalam satu ZIP.'); return; }
+      let ok = 0;
+      for (let i = 0; i < berkas.length; i++) {
+        tulis('<span class="spin spin-sm"></span> Menyimpan ke Drive ' + (i + 1) + '/' + berkas.length + '…');
+        const b = berkas[i], r = await api('pdf.simpan', { periode: o.periode, sub: o.folder, nama: b.d.nama, berkas64: await blobKeDataUrl(b.blob), dok: b.d.dok, stId: b.d.stId }, { silent: true });
+        if (r.success) ok++; if (o.setelahSimpan) o.setelahSimpan(b.d, r);
+      }
+      tulis(ok === berkas.length ? ic('cloud', 'ic-sm') + ' Tersimpan di Drive' : ic('alert', 'ic-sm') + ' ' + (berkas.length - ok) + ' berkas gagal disimpan');
+      toast(berkas.length + ' PDF terpisah diunduh (ZIP)' + (ok ? ' dan tersimpan di Drive' : '') + '.');
+    } catch (e) { console.error(e); tulis(''); toast('Gagal membuat ZIP: ' + e.message, 'err'); }
   },
   /** Buat PDF dari halaman pratinjau (html2canvas + jsPDF). */
   async pdfDari(pages) {
@@ -186,7 +218,9 @@ const Tata = {
     HADIR_DOSEN: { judul: 'Kehadiran Dosen', kolom: [['no', 'No', 3], ['nama', 'Nama', 17], ['prodi', 'Prodi', 7], ['sks', 'Sks', 3.6], ['mk', 'Mata Kuliah', 20], ['hari', 'Kolom hari (Senin–Sabtu)', 42], ['total', 'Total', 3.7], ['ket', 'Ket', 3.7]],
       opsi: [['kop', 'Tampilkan kop surat', 'cek', false], ['centang', 'Centang otomatis sesuai jadwal', 'cek', true], ['baris', 'Tinggi baris', 'angka', 2.3, 1.4, 5, 0.1, '× huruf'], ['sel', 'Kotak per hari (Senin–Jumat)', 'angka', 6, 2, 12, 1, 'kotak'], ['selSabtu', 'Kotak hari Sabtu', 'angka', 4, 0, 12, 1, 'kotak'], ['kosong', 'Baris kosong tambahan', 'angka', 1, 0, 10, 1, 'baris']] },
     SURAT_TUGAS: { judul: 'Surat Tugas', kolom: [['no', 'No', 5], ['mk', 'Mata Kuliah', 31], ['sks', 'SKS', 6], ['smt', 'Smt', 6], ['prodi', 'Prodi', 19], ['program', 'Program', 14], ['jadwal', 'Jadwal', 19]],
-      opsi: [['kop', 'Tampilkan kop surat', 'cek', true], ['jadwal', 'Tampilkan kolom jadwal', 'cek', true]] },
+      opsi: [['kop', 'Tampilkan kop surat', 'cek', true], ['jadwal', 'Tampilkan kolom jadwal', 'cek', true],
+        /* (v1.12) lampiran ikut dalam PDF surat tugas (juga saat dikirim lewat Blast WA) */
+        ['lampJadwal', 'Lampirkan jadwal mengajar dosen', 'cek', true], ['lampKalender', 'Lampirkan kalender akademik', 'cek', true]] },
     PDDIKTI: { judul: 'Daftar MK PDDIKTI', kolom: [['no', 'No', 5], ['kode', 'Kode', 13], ['mk', 'Mata Kuliah', 36], ['sks', 'SKS PDDIKTI', 9], ['dosen', 'Dosen Pengampu', 37]],
       opsi: [['kop', 'Tampilkan kop surat', 'cek', true], ['baris', 'Tinggi baris', 'angka', 1.7, 1.2, 4, 0.05, '× huruf'], ['rekap', 'Halaman rekap SKS dosen', 'cek', true]] },
     NILAI_TAHFIDZ: { judul: 'Penilaian Tahfidz', kolom: [['no', 'No', 8], ['nama', 'Nama Mahasiswa', 38], ['nilai', 'Semua kolom nilai', 54]],
@@ -195,11 +229,16 @@ const Tata = {
     HADIR_UJIAN: { judul: 'Kehadiran Ujian', kolom: [['no', 'No', 3.5], ['nama', 'Nama', 22], ['info', 'Info (khusus kelas Hybrid)', 8], ['ujian', 'Semua kolom ujian', 66], ['ket', 'Keterangan', 8.5]],
       opsi: [['kop', 'Tampilkan kop surat', 'cek', false], ['baris', 'Tinggi baris', 'angka', 2.2, 1.4, 5, 0.1, '× huruf'], ['isi', 'Baris mengisi penuh halaman', 'cek', true], ['info', 'Kolom INFO setelah Nama (khusus kelas Hybrid)', 'cek', true],
         ['hariKosong', 'Tampilkan juga hari tanpa ujian (1 kolom kosong)', 'cek', false], ['sabtu', 'Hari tanpa ujian: sertakan Sabtu (Reguler)', 'cek', true],
+        ['arab', "Ma'had Aly: hari, tanggal, jam, MK & dosen berbahasa Arab", 'cek', true],
         ['kosong', 'Baris kosong bernomor', 'angka', 2, 0, 10, 1, 'baris'], ['polos', 'Baris kosong tanpa nomor', 'angka', 2, 0, 10, 1, 'baris'], ['paraf', 'Baris paraf pengawas', 'cek', true], ['qr', 'QR verifikasi', 'cek', true]] },
     /* (v1.7) Jadwal per kelas / per dosen / seluruh jadwal */
     JADWAL: { judul: 'Jadwal Perkuliahan', kolom: [['hari', 'Kolom Hari (atau Sesi/Jam pada Hybrid)', 13], ['isi', 'Semua kolom sesi', 87]],
       opsi: [['penuh', 'Tabel mengisi penuh halaman (tinggi baris sama)', 'cek', true], ['huruf', 'Ukuran huruf maksimum', 'angka', 13, 9, 20, 0.5, 'px'], ['qr', 'QR verifikasi', 'cek', false], ['kutipan', 'Kutipan di kaki halaman', 'cek', true],
-        ['perLembar', 'Seluruh Jadwal: kelas per lembar', 'angka', 6, 2, 20, 1, 'kelas'], ['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true]] }
+        ['perLembar', 'Seluruh Jadwal: kelas per lembar', 'angka', 6, 2, 20, 1, 'kelas'], ['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true]] },
+    /* (v1.12) Jadwal ujian per kelas (untuk dibagikan ke grup kelas) */
+    UJIAN_KELAS: { judul: 'Jadwal Ujian Per Kelas', kolom: [['no', 'No', 5], ['hari', 'Hari & Tanggal', 19], ['jam', 'Waktu', 15], ['mk', 'Mata Kuliah', 30], ['penguji', 'Dosen Penguji', 18], ['pengawas', 'Pengawas', 13]],
+      opsi: [['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true], ['tanggal', 'Tampilkan tanggal', 'cek', true], ['penguji', 'Kolom dosen penguji', 'cek', true], ['pengawas', 'Kolom pengawas', 'cek', true],
+        ['penuh', 'Tabel mengisi penuh halaman', 'cek', false], ['huruf', 'Ukuran huruf maksimum', 'angka', 13, 9, 20, 0.5, 'px'], ['qr', 'QR verifikasi', 'cek', false], ['kutipan', 'Kutipan di kaki halaman', 'cek', true]] }
   },
   bawaan(jenis) {
     const sp = this.SPEC[jenis], v = { kolom: {} };
@@ -324,6 +363,16 @@ const Doc = {
     return '<div class="foot">' + (kut ? '<div class="quote">“' + esc(Dom.set('JADWAL_KUTIPAN', 'Ilmu adalah cahaya, jadwal adalah kuncinya.')) + '”</div>' : '<div style="flex:1"></div>') + (qr ? this.vbox(kode, 'Jadwal resmi ' + this.kampus()) : '') + '</div>';
   },
   /* ---------- (v1.7) bantu format Arab (Ma'had Aly) ---------- */
+  /* (v1.12) bantu teks Arab: tanggal Masehi, jam, nama MK & dosen */
+  BULAN_AR: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
+  tglAr(d) { return d ? this.angkaAr(d.getDate()) + ' ' + this.BULAN_AR[d.getMonth()] + ' ' + this.angkaAr(d.getFullYear()) : ''; },
+  hariTglAr(h, d) { return (this.HARI_AR[h] || h) + (d ? '، ' + this.tglAr(d) : ''); },
+  jamAr(teks) { return this.angkaAr(String(teks || '').replace(/\./g, ':').replace('–', ' - ')); },
+  mkAr(u) { return (u && u.kur && (u.kur.NamaArab || u.kur.NamaMK)) || ''; },
+  dosenAr(id) { const d = DB.get('Dosen', 'ID', id); return d ? (d.NamaArab || d.Nama) : ''; },
+  pengawasAr(v) { return DB.get('Dosen', 'ID', v) ? this.dosenAr(v) : String(v || ''); },
+  /** (v1.12) Teks dalam tabel RTL: nama berhuruf Latin dibungkus <bdi dir="ltr"> agar tanda baca tidak terbalik. */
+  arHtml(teks) { return String(teks || '').split(' و ').map(x => Dom.adaArab(x) ? esc(x) : '<bdi dir="ltr">' + esc(x) + '</bdi>').join(' و '); },
   HARI_AR: { Senin: 'الاثنين', Selasa: 'الثلاثاء', Rabu: 'الأربعاء', Kamis: 'الخميس', Jumat: 'الجمعة', Sabtu: 'السبت', Ahad: 'الأحد', Minggu: 'الأحد' },
   TINGKAT_AR: ['', 'الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر', 'الثالث عشر', 'الرابع عشر'],
   angkaAr(x) { return String(x === undefined || x === null ? '' : x).replace(/\d/g, d => '٠١٢٣٤٥٦٧٨٩'[d]); },
@@ -456,8 +505,12 @@ const Doc = {
       '<div class="kanan">' + esc(Dom.set('ST_TEMPAT', 'Bogor')) + ', ' + esc(fmtTgl(tanggal)) + '<br>' + esc(Dom.set('ST_JABATAN', 'Ketua')) +
       '<div class="ruang">' + (aset.stempel ? '<img class="stp" src="' + aset.stempel + '" alt="">' : '') + (aset.ttd ? '<img class="sig" src="' + aset.ttd + '" alt="">' : '') + '</div>' +
       '<div class="nm">' + esc(Dom.set('ST_PENANDATANGAN', '……………………………')) + '</div>' + (Dom.set('ST_NIDN_TTD') ? '<div>NIDN. ' + esc(Dom.set('ST_NIDN_TTD')) + '</div>' : '') + '</div></div>';
-    return { judul: d.Nama, nama: 'Surat Tugas ' + (st ? st.NomorUrut + ' ' : '') + (d.Nama || '') + ' — ' + Dom.perLabel(perKey).replace('/', '-'), dosenId, stId: st ? st.ID : null,
-      halaman: [Cetak.halaman(html, false, 'st', { fs: 11.5, min: 7, draf: !st, luar: '<div class="ornA"></div><div class="ornB"></div><div class="ornC"></div><div class="ornD"></div>' })],
+    /* (v1.12) lampiran: jadwal mengajar dosen & kalender akademik (halaman berikutnya dalam PDF yang sama) */
+    const lamp = [];
+    if (t.lampJadwal !== false) { try { lamp.push(...this.jadwalDosen(dosenId, perKey, { orient: 'auto', kode: kode }).halaman); } catch (e) { console.warn('lampiran jadwal', e); } }
+    if (t.lampKalender !== false) { try { const kal = this.kalenderPeriode(perKey, kode); if (kal) lamp.push(...kal.halaman); } catch (e) { console.warn('lampiran kalender', e); } }
+    return { judul: d.Nama, nama: 'Surat Tugas ' + (st ? st.NomorUrut + ' ' : '') + (d.Nama || '') + ' — ' + Dom.perLabel(perKey).replace('/', '-'), dosenId, stId: st ? st.ID : null, lampiran: lamp.length,
+      halaman: [Cetak.halaman(html, false, 'st', { fs: 11.5, min: 7, draf: !st, luar: '<div class="ornA"></div><div class="ornB"></div><div class="ornC"></div><div class="ornD"></div>' })].concat(lamp),
       dok: { kode, jenis: 'SURAT_TUGAS', judul: 'Surat Tugas Mengajar — ' + (d.Nama || ''), nomor: st ? st.Nomor : '', ringkasan: { dosen: d.Nama, nidn: d.NIDN, jumlah: mk.length + ' MK / ' + totalSks + ' SKS' } } };
   },
 
@@ -574,7 +627,7 @@ const Doc = {
       const x = peta.get(d.ID), hari = {};
       x.slot.forEach((s, k) => { const h = k.split('|')[1]; hari[h] = (hari[h] || 0) + s; });
       return { id: d.ID, nama: d.Nama, prodi: [...x.prodi].sort(urutP), mk: [...x.mk.values()], hari, total: Object.values(hari).reduce((a, b) => a + b, 0) };
-    });
+    }).filter(x => !(f.tanpa && f.tanpa.length) || !f.tanpa.includes(x.id));   /* (v1.12) dosen yang tidak dicentang dikeluarkan */
   },
   hadirDosen(perKey, f, ctx) {
     const t = this.tata('HADIR_DOSEN', ctx), p = Dom.perObj(perKey), kode = (ctx && ctx.kode) || Cetak.kode('HDS'), pola = f.pola || 'Reguler';
@@ -748,6 +801,44 @@ const Doc = {
       dok: { kode, jenis: 'COVER_TAHFIDZ', judul: 'Cover Form Nilai Tahfidz — ' + x.nama, ringkasan: { dosen: x.nama, jumlah: x.mk.length + ' MK Tahfidz', pelaksanaan: rentang || '-', batas: batas ? batasT : '-' } } };
   },
 
+  /* ---------- (v1.12) Jadwal Ujian per kelas — untuk dibagikan ke grup kelas; kelas Ma'had Aly berbahasa Arab ---------- */
+  /** f: {jenis, entri: [{uid, pola, hari, sesi, pengawas, gabung}], semua: [entri seluruh kelas], mulai: 'YYYY-MM-DD' (Senin pekan ujian)} */
+  jadwalUjianKelas(rb, perKey, f, ctx) {
+    const t = this.tata('UJIAN_KELAS', ctx), um = Dom.unitMap(perKey), kode = (ctx && ctx.kode) || Cetak.kode('UJK'), jenis = f.jenis === 'UAS' ? 'UAS' : 'UTS', smt = Dom.semMhs(rb.angkatan, perKey);
+    const urutH = (h) => { const i = this.HADIR_HARI.indexOf(h); return i < 0 ? 9 : i; };
+    const baris = (f.entri || []).map(e => ({ e, u: um.get(e.uid) })).filter(x => x.u).sort((a, b) => urutH(a.e.hari) - urutH(b.e.hari) || num(a.e.sesi) - num(b.e.sesi) || String(a.u.kur.NamaMK).localeCompare(String(b.u.kur.NamaMK)));
+    const ar = t.arab !== false && this.mahad(rb.kelas), tgl = (h) => t.tanggal !== false ? this.tglHari(f.mulai, h) : null;
+    const jamS = (x) => Dom.jamSlot(x.e.pola || x.u.pola, x.e.hari, x.e.sesi, true) || ('Sesi ' + x.e.sesi);
+    const pengawas = (v) => !v ? '' : ar ? this.pengawasAr(v) : (Dom.dosenNama(v) || v);
+    const teman = (x) => { if (!x.e.gabung) return []; return (f.semua || []).filter(y => y.gabung === x.e.gabung && y.uid !== x.e.uid).map(y => um.get(y.uid)).filter(Boolean); };
+    const kol = [['no', ar ? 'م' : 'NO'], ['hari', ar ? (t.tanggal !== false ? 'اليوم والتاريخ' : 'اليوم') : (t.tanggal !== false ? 'HARI, TANGGAL' : 'HARI')], ['jam', ar ? 'الوقت' : 'WAKTU'], ['mk', ar ? 'المادة' : 'MATA KULIAH']]
+      .concat(t.penguji !== false ? [['penguji', ar ? 'الممتحن' : 'DOSEN PENGUJI']] : []).concat(t.pengawas !== false ? [['pengawas', ar ? 'المراقب' : 'PENGAWAS']] : []);
+    const w = this.lebar(t, kol.map(k => k[0])), tinggi = t.penuh && baris.length ? ' style="height:' + (100 / baris.length).toFixed(3) + '%"' : '';
+    const sel = (x, i) => {
+      const awal = i === 0 || baris[i - 1].e.hari !== x.e.hari, span = awal ? baris.slice(i).findIndex((y, j) => j > 0 && y.e.hari !== x.e.hari) : 0, rs = awal ? (span < 0 ? baris.length - i : span) : 0, d = tgl(x.e.hari);
+      const hr = awal ? '<td class="hr" rowspan="' + rs + '">' + (ar ? esc(this.HARI_AR[x.e.hari] || x.e.hari) + (d ? '<small>' + esc(this.tglAr(d)) + '</small>' : '') : esc(String(x.e.hari).toUpperCase()) + (d ? '<small>' + esc(d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear()) + '</small>' : '')) + '</td>' : '';
+      const tm = teman(x);
+      return '<tr' + tinggi + '><td class="c">' + (ar ? this.angkaAr(i + 1) : i + 1) + '</td>' + hr + '<td class="jm">' + esc(ar ? this.jamAr(jamS(x)) : jamS(x)) + '</td>' +
+        '<td class="mkc">' + (ar ? '<span class="mk">' + esc(this.mkAr(x.u)) + '</span>' : '<span class="mk">' + esc(x.u.kur.NamaMK) + '</span>' + (x.u.kur.NamaArab ? '<span class="ar arab">' + esc(x.u.kur.NamaArab) + '</span>' : '') +
+          (tm.length ? '<span class="ds">Gabung: ' + esc(tm.map(y => y.prodi + ' Smt ' + y.smt + ' ' + y.kelas + (String(y.kur.KodeMK) !== String(x.u.kur.KodeMK) ? ' (' + y.kur.NamaMK + ')' : '')).join(', ')) + '</span>' : '')) + '</td>' +
+        (t.penguji !== false ? '<td class="ds">' + (ar ? this.arHtml(x.u.dosen.map(id => this.dosenAr(id)).filter(Boolean).join(' و ')) : esc(Dom.dosenTeks(x.u, ' / '))) + '</td>' : '') +
+        (t.pengawas !== false ? '<td class="ds">' + (x.e.pengawas ? (ar ? this.arHtml(pengawas(x.e.pengawas)) : esc(pengawas(x.e.pengawas))) : '<span class="kosongp">…………………</span>') + '</td>' : '') + '</tr>';
+    };
+    const kosongT = '<tr><td colspan="' + kol.length + '" class="kosong">' + (ar ? 'لا توجد اختبارات' : 'Belum ada jadwal ' + jenis + ' untuk kelas ini') + '</td></tr>';
+    const tabel = '<table class="' + (ar ? 'ar-t uj' : 'g uj') + '"' + (ar ? ' dir="rtl"' : '') + '><colgroup>' + kol.map(k => '<col style="width:' + w(k[0]) + '">').join('') + '</colgroup><thead><tr>' + kol.map(k => '<th>' + esc(k[1]) + '</th>').join('') + '</tr></thead><tbody>' + (baris.map(sel).join('') || kosongT) + '</tbody></table>';
+    const judulUj = jenis === 'UAS' ? 'UJIAN AKHIR SEMESTER' : 'UJIAN TENGAH SEMESTER';
+    const html = ar
+      ? '<div class="ar-h" dir="rtl"><h1>' + (jenis === 'UAS' ? 'جدول اختبارات نهاية الفصل الدراسي' : 'جدول اختبارات منتصف الفصل الدراسي') + '</h1><h2>' + esc(this.judulArab(rb.kelas, Tata.nilai('JADWAL'))) + ' — ' + esc(this.baris2Arab(smt, perKey)) + '</h2></div>' +
+        '<div class="grow' + (t.penuh ? ' penuh' : '') + '">' + tabel + '</div>' + (t.qr ? '<div class="foot" dir="ltr"><div style="flex:1"></div>' + this.vbox(kode, 'Jadwal ujian resmi ' + this.kampus()) + '</div>' : '')
+      : this.bandJadwal(kode) + this.headJadwal('JADWAL ' + judulUj, Dom.prodiNama(rb.prodi) + ' · Semester ' + smt + ' · ' + rb.kelas) +
+        this.infoBox([['PROGRAM STUDI', Dom.prodiNama(rb.prodi)], ['KELAS', rb.kelas], ['SEMESTER', 'SEMESTER ' + smt], ['TAHUN AKADEMIK', Dom.perTA(perKey)]]) +
+        '<div class="grow' + (t.penuh ? ' penuh' : '') + '">' + tabel + '</div>' + this.footJadwal(kode, t);
+    const label = Dom.rombelLabel(rb.prodi, rb.angkatan, rb.kelas, perKey, true);
+    return { judul: label + ' · ' + jenis + (ar ? ' (Arab)' : ''), nama: 'Jadwal ' + jenis + ' ' + rb.prodi + ' Smt ' + smt + ' ' + rb.kelas + ' — ' + Dom.perLabel(perKey).replace('/', '-'),
+      halaman: [Cetak.halaman(html, false, ar ? 'jd ma ujk' : 'jd ujk', { fs: ar ? Math.max(12, num(t.huruf, 13) + 1) : num(t.huruf, 13), min: 6 })],
+      dok: { kode, jenis: 'JADWAL_UJIAN_KELAS', judul: 'Jadwal ' + jenis + ' ' + label, ringkasan: { rombel: rb.key, prodi: Dom.prodiNama(rb.prodi), kelas: rb.kelas, semester: smt, jumlah: baris.length + ' MK', format: ar ? 'Arab' : 'Latin' } } };
+  },
+
   /* ---------- Kehadiran Ujian (v1.3): kolom per hari ujian, MK + dosen di kepala kolom ---------- */
   /** Daftar hari kolom & isi ujian per hari untuk satu lembar. lb.ujian: [{u, hari, sesi}]
    *  (v1.10) jumlah kolom tiap hari = jumlah ujian pada hari itu (sesi tanpa ujian tidak dibuatkan kolom);
@@ -767,13 +858,16 @@ const Doc = {
     const t = this.tata('HADIR_UJIAN', ctx), p = Dom.perObj(perKey), kode = (ctx && ctx.kode) || Cetak.kode('HDU'), jenis = f.jenis === 'UTS' ? 'UTS' : 'UAS';
     const namaUj = jenis === 'UAS' ? 'UJIAN AKHIR SEMESTER' : 'UJIAN TENGAH SEMESTER', hari = this.hariUjian(lb, t), nSel = hari.reduce((a, d) => a + d.n, 0), inf = this.infoUjian(lb, t);
     const w = this.lebar(t, inf ? ['no', 'nama', 'info', 'ujian', 'ket'] : ['no', 'nama', 'ujian', 'ket']);
-    const lblHari = (h) => { const d = this.tglHari(f.mulai, h); return h.toUpperCase() + (d ? ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''); };
+    /* (v1.12) kelas Ma'had Aly: hari, tanggal, jam, nama MK & dosen berbahasa Arab */
+    const ar = t.arab !== false && (lb.kelas || []).length > 0 && lb.kelas.every(k => this.mahad(k)), arA = ar ? ' class="arab" dir="rtl"' : '';
+    const lblHari = (h) => { const d = this.tglHari(f.mulai, h); return ar ? this.hariTglAr(h, d) : h.toUpperCase() + (d ? ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''); };
+    const jamT = (e) => ar ? this.jamAr(this.jamUjian(e)) : this.jamUjian(e), mkT = (e) => ar ? this.mkAr(e.u) : e.u.kur.NamaMK, dsT = (e) => ar ? e.u.dosen.map(id => this.dosenAr(id)).filter(Boolean).join(' و ') : Dom.dosenTeks(e.u, ' / ');
     const per = (fn) => hari.map(d => Array.from({ length: d.n }, (_, i) => fn(d, d.ex[i], i)).join('')).join('');
     const col = '<colgroup><col style="width:' + w('no') + '"><col style="width:' + w('nama') + '">' + (inf ? '<col style="width:' + w('info') + '">' : '') + per(() => '<col style="width:' + w('ujian', nSel) + '">') + '<col style="width:' + w('ket') + '"></colgroup>';
     /* baris 1: hari + tanggal · baris 2: jam ujian (selalu) · baris 3: mata kuliah + dosen */
-    const head = '<thead><tr><th rowspan="3" class="no"></th><th rowspan="3">NAMA</th>' + (inf ? '<th rowspan="3" class="inf">INFO</th>' : '') + hari.map(d => '<th colspan="' + d.n + '" class="hr">' + esc(lblHari(d.h)) + '</th>').join('') + '<th rowspan="3">KETERANGAN</th></tr>' +
-      '<tr class="jmr">' + per((d, e, i) => '<th class="jm' + (i === 0 ? ' d0' : '') + '">' + esc(this.jamUjian(e)) + '</th>') + '</tr>' +
-      '<tr class="mkr">' + per((d, e, i) => e ? '<th class="mk' + (i === 0 ? ' d0' : '') + '"><div class="m">' + esc(e.u.kur.NamaMK) + '</div><div class="ds">' + esc(Dom.dosenTeks(e.u, ' / ')) + '</div></th>' : '<th class="mk' + (i === 0 ? ' d0' : '') + '"></th>') + '</tr></thead>';
+    const head = '<thead><tr><th rowspan="3" class="no"></th><th rowspan="3">NAMA</th>' + (inf ? '<th rowspan="3" class="inf">INFO</th>' : '') + hari.map(d => '<th colspan="' + d.n + '" class="hr' + (ar ? ' ar' : '') + '"' + (ar ? ' dir="rtl"' : '') + '>' + esc(lblHari(d.h)) + '</th>').join('') + '<th rowspan="3">KETERANGAN</th></tr>' +
+      '<tr class="jmr">' + per((d, e, i) => '<th class="jm' + (i === 0 ? ' d0' : '') + '"' + (ar ? ' dir="rtl"' : '') + '>' + esc(jamT(e)) + '</th>') + '</tr>' +
+      '<tr class="mkr">' + per((d, e, i) => e ? '<th class="mk' + (i === 0 ? ' d0' : '') + (ar ? ' ar' : '') + '"><div class="m"' + arA + '>' + esc(mkT(e)) + '</div><div class="ds"' + arA + '>' + (ar ? this.arHtml(dsT(e)) : esc(dsT(e))) + '</div></th>' : '<th class="mk' + (i === 0 ? ' d0' : '') + '"></th>') + '</tr></thead>';
     const sel = (inf ? '<td class="inf"></td>' : '') + per((d, e, i) => '<td' + (i === 0 ? ' class="d0"' : '') + '></td>');
     const nKos = this.kosongkan(t.kosong), nPolos = this.kosongkan(t.polos);
     const body = lb.mhs.map((m, i) => '<tr><td class="no">' + (i + 1) + '</td><td class="nm">' + esc(m.Nama) + '</td>' + sel + '<td></td></tr>').join('') +
@@ -837,6 +931,15 @@ const Doc = {
     const B = opsi === 'pendek' ? BLN3 : BULAN;
     if (k.Mulai === (k.Selesai || k.Mulai)) return a.getDate() + ' ' + B[a.getMonth()] + ' ' + a.getFullYear();
     return a.getDate() + (a.getMonth() !== b.getMonth() || a.getFullYear() !== b.getFullYear() ? ' ' + B[a.getMonth()] + (a.getFullYear() !== b.getFullYear() ? ' ' + a.getFullYear() : '') : '') + ' – ' + b.getDate() + ' ' + B[b.getMonth()] + ' ' + b.getFullYear();
+  },
+  /** (v1.12) Kalender akademik tersimpan untuk satu periode (untuk lampiran surat tugas); null bila belum ada kegiatan. */
+  kalenderPeriode(perKey, kode) {
+    const p = Dom.perObj(perKey), keg = DB.rows('Kalender').filter(k => k.TA === p.ta && k.Semester === p.smt).sort(by(k => num(k.Urutan))).map(k => Object.assign({}, k));
+    if (!keg.length) return null;
+    const tr = DB.rows('KalenderTeks').find(k => k.TA === p.ta && k.Semester === p.smt); let data = {};
+    try { data = tr ? JSON.parse(tr.Data || '{}') : {}; } catch (e) {}
+    const teks = Object.assign(this.teksKalenderBawaan(perKey), data); if (tr && tr.LabelSemester) teks.label = tr.LabelSemester;
+    return this.kalender(perKey, keg, teks, { kode: kode || Cetak.kode('KAL') });
   },
   kalender(perKey, keg, teks, opt) {
     const t = Object.assign(this.teksKalenderBawaan(perKey), teks || {});

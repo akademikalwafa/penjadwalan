@@ -4,7 +4,7 @@
    sesi, komponen UI (toast, modal, menu konteks, pager), router.
    ===================================================================== */
 'use strict';
-const VERSI = '1.11.0';
+const VERSI = '1.12.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -464,6 +464,40 @@ const Excel = {
     const h = rows[hi].map(x => norm(x).replace(/[^a-z0-9]+/g, ' ').trim()), idx = {};
     Object.keys(sinonim).forEach(k => { for (const s of sinonim[k]) { const j = h.indexOf(s); if (j >= 0) { idx[k] = j; break; } } });
     return rows.slice(hi + 1).map((r, i) => { const o = { _baris: hi + i + 2 }; Object.keys(idx).forEach(k => { o[k] = String(r[idx[k]] === undefined ? '' : r[idx[k]]).trim(); }); return o; }).filter(o => Object.keys(o).some(k => k !== '_baris' && o[k]));
+  }
+};
+
+/* =====================================================================
+   (v1.12) ZIP sederhana (tanpa kompresi — PDF sudah terkompresi) untuk
+   mengunduh banyak dokumen sekaligus sebagai berkas terpisah.
+   ===================================================================== */
+const Zip = {
+  _t: null,
+  crc(u8) {
+    let t = this._t;
+    if (!t) { t = this._t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } }
+    let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = t[(c ^ u8[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  },
+  /** files: [{nama, blob}] → Blob application/zip (nama berkas UTF-8, nama ganda diberi nomor). */
+  async buat(files) {
+    const enc = new TextEncoder(), lokal = [], pusat = [], dipakai = {}, w = new Date();
+    const jam = ((w.getHours() << 11) | (w.getMinutes() << 5) | (w.getSeconds() >> 1)) & 0xFFFF, tgl = (((w.getFullYear() - 1980) << 9) | ((w.getMonth() + 1) << 5) | w.getDate()) & 0xFFFF;
+    let off = 0;
+    for (const f of files) {
+      const dasar = String(f.nama || 'berkas').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '-').trim().slice(0, 150) || 'berkas';
+      let nm = dasar, i = 2; while (dipakai[nm.toLowerCase()]) { nm = dasar.replace(/(\.[a-z0-9]+)?$/i, (m) => ' (' + i + ')' + (m || '')); i++; } dipakai[nm.toLowerCase()] = 1;
+      const data = new Uint8Array(await f.blob.arrayBuffer()), nb = enc.encode(nm), crc = this.crc(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, jam, 2], [12, tgl, 2], [14, crc, 4], [18, data.length, 4], [22, data.length, 4], [26, nb.length, 2], [28, 0, 2]].forEach(([o, v, n]) => n === 4 ? lh.setUint32(o, v, true) : lh.setUint16(o, v, true));
+      const ch = new DataView(new ArrayBuffer(46));
+      [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, jam, 2], [14, tgl, 2], [16, crc, 4], [20, data.length, 4], [24, data.length, 4], [28, nb.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, off, 4]].forEach(([o, v, n]) => n === 4 ? ch.setUint32(o, v, true) : ch.setUint16(o, v, true));
+      lokal.push(lh.buffer, nb, data); pusat.push(ch.buffer, nb);
+      off += 30 + nb.length + data.length;
+    }
+    const ukPusat = pusat.reduce((a, b) => a + b.byteLength, 0), akhir = new DataView(new ArrayBuffer(22));
+    akhir.setUint32(0, 0x06054b50, true); akhir.setUint16(8, files.length, true); akhir.setUint16(10, files.length, true); akhir.setUint32(12, ukPusat, true); akhir.setUint32(16, off, true);
+    return new Blob(lokal.concat(pusat, [akhir.buffer]), { type: 'application/zip' });
   }
 };
 
