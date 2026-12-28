@@ -838,3 +838,14 @@ body.ada-sb #main { padding-bottom: 110px; }
 .sg th .uj-hps { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; vertical-align: middle; opacity: .6; }
 .sg th .uj-hps:hover { opacity: 1; color: var(--err, #b91c1c); }
 .sg th .uj-hps .ic { width: 12px; height: 12px; }
+
+/* v1.15 · Generate Ujian: sifat ujian (Tugas seragam warnanya, Lisan/Praktik berlabel) */
+.sgc.tugas { border-left-style: dashed; }
+.sg.warna .sgc.tugas { background: color-mix(in srgb, #0D9488 14%, var(--surface)); }
+.sgc .flag.sf { background: var(--surface-3, #e5e7eb); color: var(--text-2, #374151); }
+.sgc .flag.sf-tugas { background: #0D9488; color: #fff; }
+.sgc .flag.sf-lisan { background: #7C3AED; color: #fff; }
+.sgc .flag.sf-praktik { background: #2563EB; color: #fff; }
+.sgc .uj-sf { color: #0F766E; display: flex; align-items: center; gap: 3px; min-width: 0; font-style: italic; }
+.sgc .uj-sf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sgc .uj-sf .ic { width: 11px; height: 11px; flex: none; }

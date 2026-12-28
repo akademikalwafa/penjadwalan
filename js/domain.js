@@ -78,6 +78,11 @@ const Dom = {
     return this.memo('uslot', () => { const out = []; this.hariReg().forEach(h => this.ujianSesi().forEach(s => out.push({ hari: h, sesi: +s.sesi, key: h + '|' + s.sesi, mulai: s.mulai, selesai: s.selesai, m0: this.menit(s.mulai), m1: this.menit(s.selesai) }))); return out; });
   },
   jamSlot(pola, hari, sesi, ujian) { const s = ujian ? this.ujianSlot(pola, hari, sesi) : this.slots(pola).find(x => x.hari === hari && String(x.sesi) === String(sesi)); return s ? s.mulai + '–' + s.selesai : ''; },
+  /* ---------- (v1.15) sifat ujian: '' = Tertulis (bawaan); TUGAS tidak dihitung bentrok ---------- */
+  SIFAT_UJIAN: { '': 'Tertulis', TUGAS: 'Tugas', LISAN: 'Lisan', PRAKTIK: 'Praktik' },
+  SIFAT_AR: { TUGAS: 'واجب', LISAN: 'شفهي', PRAKTIK: 'عملي' },
+  WARNA_TUGAS: '#0D9488',
+  sifatLabel(v) { return this.SIFAT_UJIAN[String(v || '').toUpperCase()] || this.SIFAT_UJIAN['']; },
   /* ---------- (v1.14) hari ujian tambahan: "Senin 2" = Senin pekan ke-2, "Sabtu" = hari di luar hari ujian biasa ---------- */
   HARI_MINGGU: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
   hariUj(h) { const m = /^(\S+)(?: (\d+))?$/.exec(String(h || '').trim()); return { base: m ? m[1] : String(h || ''), pekan: m && m[2] ? Math.max(1, +m[2]) : 1 }; },
@@ -207,6 +212,7 @@ const Dom = {
     const um = this.unitMap(perKey), masalah = new Map(), sibuk = new Map(), tambah = (k, m) => { if (!masalah.has(k)) masalah.set(k, []); if (!masalah.get(k).includes(m)) masalah.get(k).push(m); };
     entri.forEach(e => {
       const u = um.get(e.uid); if (!u) return;
+      if (ujian && e.sifat === 'TUGAS') return;   /* (v1.15) ujian berupa tugas tidak menempati penguji pada slot itu */
       const s = ujian ? this.ujianSlot(e.pola || u.pola, e.hari, e.sesi) : this.slots(e.pola || u.pola).find(x => x.hari === e.hari && String(x.sesi) === String(e.sesi)); if (!s) return;
       u.dosen.forEach(ds => { const k = ds + '|' + s.hari; if (!sibuk.has(k)) sibuk.set(k, []); sibuk.get(k).push({ e, u, s }); });
       if (!ujian && (e.pola || u.pola) === polaSaatIni) { const ba = this.batasAlasan(u.prodi, u.kelas, u.pola, s.hari, s.sesi); if (ba) tambah(e.uid + '#' + e.hari + '|' + e.sesi, 'Di luar batasan jadwal: ' + ba); }

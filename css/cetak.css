@@ -523,3 +523,9 @@
 .st .st-isi > .ttd { margin-top: auto; }
 .st .ttd .vkosong { width: 1px; }
 .st .ttd .ruang img.stp, .st .ttd .ruang img.sig { max-width: none; object-fit: contain; }
+/* v1.15 · sifat ujian di cetakan */
+.jd.ujk td.mkc .sf { display: inline-block; font-size: .72em; font-weight: 800; color: #fff; background: #0D9488; border-radius: 3px; padding: 0 .35em; vertical-align: middle; letter-spacing: .02em; }
+.jd.ujk td.mkc .sfk { display: block; font-size: .78em; font-style: italic; color: #0F766E; margin-top: .1em; }
+.jd.ma.ujk .ar-t td.mkc .sf { display: block; width: max-content; margin: .15em auto 0; }
+.jd table .sf { font-style: normal; font-weight: 700; color: #0F766E; font-size: .85em; }
+.hu .sf { font-weight: 700; color: #0F766E; }

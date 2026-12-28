@@ -456,7 +456,7 @@ const Doc = {
     opsi = opsi || {};
     const ujian = !!opsi.ujian, um = Dom.unitMap(perKey), kode = ctx.kode || Cetak.kode(ujian ? 'UJN' : 'JDW'), t = ujian ? null : this.tata('JADWAL', ctx, 'seluruh');
     const entri = opsi.entri || (ujian ? DB.rows('Ujian').filter(j => j.TA + ' ' + j.Semester === perKey && j.Jenis === opsi.jenis && j.Pola === pola) : Dom.jadwal(perKey, pola).filter(j => j.Posisi === 'GRID'));
-    const peta = this.petaIsi(entri, um, u => u.rombel);
+    const peta = this.petaIsi(entri, um, u => u.rombel), sifatU = new Map(entri.filter(j => j.Sifat).map(j => [j.RealisasiID, j.Sifat]));   /* (v1.15) sifat ujian */
     const rombel = [...new Map(entri.map(j => um.get(j.RealisasiID)).filter(Boolean).map(u => [u.rombel, { key: u.rombel, prodi: u.prodi, angkatan: u.angkatan, kelas: u.kelas }])).values()].sort(Dom.rombelUrut);
     const slots = ujian ? Dom.ujianSlotsPlus(pola, entri.map(j => j.Hari)) : Dom.slots(pola), hari = [...new Set(slots.map(s => s.hari))];   /* (v1.14) + hari ujian tambahan yang terisi */
     const judul = ujian ? 'JADWAL ' + (opsi.jenis === 'UAS' ? 'UJIAN AKHIR SEMESTER (UAS)' : 'UJIAN TENGAH SEMESTER (UTS)') : 'JADWAL PERKULIAHAN';
@@ -464,7 +464,7 @@ const Doc = {
       slots.map(s => '<th>S' + s.sesi + '<small>' + s.mulai + '–' + s.selesai + '</small></th>').join('') + '</tr></thead>';
     const baris = rb => '<tr><td class="rh">' + esc(rb.prodi) + ' · Smt ' + Dom.semMhs(rb.angkatan, perKey) + '<br>' + esc(rb.kelas) + '</td>' + slots.map(s => {
       const l = peta.get(rb.key + '#' + s.hari + '|' + s.sesi) || [];
-      return l.length ? '<td>' + l.map(u => '<span class="mk">' + esc(u.kur.NamaMK) + '</span><span class="ds">' + esc(Dom.dosenTeks(u)) + '</span>').join('<hr style="border:0;border-top:1px dashed #F6C898;margin:.2em 0">') + '</td>' : '<td class="kosong"></td>';
+      return l.length ? '<td>' + l.map(u => '<span class="mk">' + esc(u.kur.NamaMK) + (ujian && sifatU.get(u.id) ? ' <em class="sf">(' + esc(Dom.sifatLabel(sifatU.get(u.id))) + ')</em>' : '') + '</span><span class="ds">' + esc(Dom.dosenTeks(u)) + '</span>').join('<hr style="border:0;border-top:1px dashed #F6C898;margin:.2em 0">') + '</td>' : '<td class="kosong"></td>';
     }).join('') + '</tr>';
     /* (v1.7) jadwal kuliah: dibagi beberapa lembar (per prodi, maks. t.perLembar kelas per lembar) agar semua kelas terbaca; jadwal ujian tetap satu lembar */
     const kelompok = [];
@@ -834,10 +834,11 @@ const Doc = {
       const hr = awal ? '<td class="hr" rowspan="' + rs + '">' + (ar ? esc(this.HARI_AR[hu.base] || hu.base) + (pk ? '<small>' + esc('الأسبوع ' + this.angkaAr(hu.pekan)) + '</small>' : '') + (d ? '<small>' + esc(this.tglAr(d)) + '</small>' : '') : esc(hu.base.toUpperCase()) + (pk ? '<small>PEKAN ' + hu.pekan + '</small>' : '') + (d ? '<small>' + esc(d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear()) + '</small>' : '')) + '</td>' : '';
       const tm = teman(x);
       return '<tr' + tinggi + '><td class="c">' + (ar ? this.angkaAr(i + 1) : i + 1) + '</td>' + hr + '<td class="jm">' + esc(ar ? this.jamAr(jamS(x)) : jamS(x)) + '</td>' +
-        '<td class="mkc">' + (ar ? '<span class="mk">' + esc(this.mkAr(x.u)) + '</span>' : '<span class="mk">' + esc(x.u.kur.NamaMK) + '</span>' + (x.u.kur.NamaArab ? '<span class="ar arab">' + esc(x.u.kur.NamaArab) + '</span>' : '') +
+        '<td class="mkc">' + (ar ? '<span class="mk">' + esc(this.mkAr(x.u)) + '</span>' + (x.e.sifat ? '<span class="sf">' + esc(Dom.SIFAT_AR[x.e.sifat] || Dom.sifatLabel(x.e.sifat)) + '</span>' : '') + (x.e.sifatKet ? '<span class="sfk">' + this.arHtml(x.e.sifatKet) + '</span>' : '')
+            : '<span class="mk">' + esc(x.u.kur.NamaMK) + (x.e.sifat ? ' <span class="sf">' + esc(Dom.sifatLabel(x.e.sifat).toUpperCase()) + '</span>' : '') + '</span>' + (x.u.kur.NamaArab ? '<span class="ar arab">' + esc(x.u.kur.NamaArab) + '</span>' : '') + (x.e.sifatKet ? '<span class="sfk">' + esc(x.e.sifatKet) + '</span>' : '') +
           (tm.length ? '<span class="ds">Gabung: ' + esc(tm.map(y => y.prodi + ' Smt ' + y.smt + ' ' + y.kelas + (String(y.kur.KodeMK) !== String(x.u.kur.KodeMK) ? ' (' + y.kur.NamaMK + ')' : '')).join(', ')) + '</span>' : '')) + '</td>' +
         (t.penguji !== false ? '<td class="ds">' + (ar ? this.arHtml(x.u.dosen.map(id => this.dosenAr(id)).filter(Boolean).join(' و ')) : esc(Dom.dosenTeks(x.u, ' / '))) + '</td>' : '') +
-        (t.pengawas !== false ? '<td class="ds">' + (x.e.pengawas ? (ar ? this.arHtml(pengawas(x.e.pengawas)) : esc(pengawas(x.e.pengawas))) : '<span class="kosongp">…………………</span>') + '</td>' : '') + '</tr>';
+        (t.pengawas !== false ? '<td class="ds">' + (x.e.pengawas ? (ar ? this.arHtml(pengawas(x.e.pengawas)) : esc(pengawas(x.e.pengawas))) : x.e.sifat === 'TUGAS' ? '<span class="kosongp">—</span>' : '<span class="kosongp">…………………</span>') + '</td>' : '') + '</tr>';
     };
     const kosongT = '<tr><td colspan="' + kol.length + '" class="kosong">' + (ar ? 'لا توجد اختبارات' : 'Belum ada jadwal ' + jenis + ' untuk kelas ini') + '</td></tr>';
     const tabel = '<table class="' + (ar ? 'ar-t uj' : 'g uj') + '"' + (ar ? ' dir="rtl"' : '') + '><colgroup>' + kol.map(k => '<col style="width:' + w(k[0]) + '">').join('') + '</colgroup><thead><tr>' + kol.map(k => '<th>' + esc(k[1]) + '</th>').join('') + '</tr></thead><tbody>' + (baris.map(sel).join('') || kosongT) + '</tbody></table>';
@@ -884,7 +885,7 @@ const Doc = {
     /* baris 1: hari + tanggal · baris 2: jam ujian (selalu) · baris 3: mata kuliah + dosen */
     const head = '<thead><tr><th rowspan="3" class="no"></th><th rowspan="3">NAMA</th>' + (inf ? '<th rowspan="3" class="inf">INFO</th>' : '') + hari.map(d => '<th colspan="' + d.n + '" class="hr' + (ar ? ' ar' : '') + '"' + (ar ? ' dir="rtl"' : '') + '>' + esc(lblHari(d.h)) + '</th>').join('') + '<th rowspan="3">KETERANGAN</th></tr>' +
       '<tr class="jmr">' + per((d, e, i) => '<th class="jm' + (i === 0 ? ' d0' : '') + '"' + (ar ? ' dir="rtl"' : '') + '>' + esc(jamT(e)) + '</th>') + '</tr>' +
-      '<tr class="mkr">' + per((d, e, i) => e ? '<th class="mk' + (i === 0 ? ' d0' : '') + (ar ? ' ar' : '') + '"><div class="m"' + arA + '>' + esc(mkT(e)) + '</div><div class="ds"' + arA + '>' + (ar ? this.arHtml(dsT(e)) : esc(dsT(e))) + '</div></th>' : '<th class="mk' + (i === 0 ? ' d0' : '') + '"></th>') + '</tr></thead>';
+      '<tr class="mkr">' + per((d, e, i) => e ? '<th class="mk' + (i === 0 ? ' d0' : '') + (ar ? ' ar' : '') + '"><div class="m"' + arA + '>' + esc(mkT(e)) + (e.sifat ? ' <span class="sf">(' + esc(ar ? (Dom.SIFAT_AR[e.sifat] || Dom.sifatLabel(e.sifat)) : Dom.sifatLabel(e.sifat)) + ')</span>' : '') + '</div><div class="ds"' + arA + '>' + (ar ? this.arHtml(dsT(e)) : esc(dsT(e))) + '</div></th>' : '<th class="mk' + (i === 0 ? ' d0' : '') + '"></th>') + '</tr></thead>';
     const sel = (inf ? '<td class="inf"></td>' : '') + per((d, e, i) => '<td' + (i === 0 ? ' class="d0"' : '') + '></td>');
     const nKos = this.kosongkan(t.kosong), nPolos = this.kosongkan(t.polos);
     const body = lb.mhs.map((m, i) => '<tr><td class="no">' + (i + 1) + '</td><td class="nm">' + esc(m.Nama) + '</td>' + sel + '<td></td></tr>').join('') +

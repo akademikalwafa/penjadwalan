@@ -785,7 +785,7 @@ defPage('cetak-hadir-ujian', {
   /** Lembar = prodi · angkatan; kelas digabung bila jadwal ujiannya sama persis, selain itu dipisah per kelas. */
   lembar(per) {
     const s = this.st, jenis = this.jenis(per), um = Dom.unitMap(per), per0 = new Map(), out = [];
-    this.ujianRows(per, jenis).forEach(j => { const u = um.get(j.RealisasiID); if (!u || u.tahfidz || !j.Hari) return; if (!per0.has(u.rombel)) per0.set(u.rombel, []); per0.get(u.rombel).push({ u, hari: j.Hari, sesi: j.Sesi }); });
+    this.ujianRows(per, jenis).forEach(j => { const u = um.get(j.RealisasiID); if (!u || u.tahfidz || !j.Hari) return; if (!per0.has(u.rombel)) per0.set(u.rombel, []); per0.get(u.rombel).push({ u, hari: j.Hari, sesi: j.Sesi, sifat: j.Sifat || '' }); });
     this.prodiPilih().forEach(p => this.angPilih().forEach(th => {
       const mhs = Dom.mhsAktif().filter(m => m.Cocok === 'YA' && m.Prodi === p.Kode && m.Angkatan === String(th) && this.kelasOk(m.Kelas) && (!s.jk || m.JK === s.jk));
       if (!mhs.length) return;
@@ -858,7 +858,7 @@ defPage('cetak-hadir-ujian', {
         /* (v1.10) 3 baris kepala: hari+tanggal → jam ujian → mata kuliah + dosen; kolom INFO khusus Hybrid */
         const h1 = rows.length, r1 = ['No', 'NAMA'].concat(inf ? ['INFO'] : []), r2 = inf ? ['', '', ''] : ['', ''], r3 = r2.slice(), merge = [0, 1, 2, 3].map(r => ({ s: { r, c: 0 }, e: { r, c: lebar - 1 } }));
         let c = c0;
-        hari.forEach(d => { r1.push(lbl(d.h)); for (let i = 1; i < d.n; i++) r1.push(''); for (let i = 0; i < d.n; i++) { const e = d.ex[i]; r2.push(Doc.jamUjian(e)); r3.push(e ? e.u.kur.NamaMK + '\n' + Dom.dosenTeks(e.u, ' / ') : ''); } if (d.n > 1) merge.push({ s: { r: h1, c }, e: { r: h1, c: c + d.n - 1 } }); c += d.n; });
+        hari.forEach(d => { r1.push(lbl(d.h)); for (let i = 1; i < d.n; i++) r1.push(''); for (let i = 0; i < d.n; i++) { const e = d.ex[i]; r2.push(Doc.jamUjian(e)); r3.push(e ? e.u.kur.NamaMK + (e.sifat ? ' (' + Dom.sifatLabel(e.sifat) + ')' : '') + '\n' + Dom.dosenTeks(e.u, ' / ') : ''); } if (d.n > 1) merge.push({ s: { r: h1, c }, e: { r: h1, c: c + d.n - 1 } }); c += d.n; });
         r1.push('KETERANGAN'); r2.push(''); r3.push(''); rows.push(r1, r2, r3);
         for (let k = 0; k < c0; k++) merge.push({ s: { r: h1, c: k }, e: { r: h1 + 2, c: k } });
         merge.push({ s: { r: h1, c: lebar - 1 }, e: { r: h1 + 2, c: lebar - 1 } });
