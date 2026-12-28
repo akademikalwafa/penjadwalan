@@ -226,6 +226,7 @@ const Dom = {
       }
     });
     let bentrok = 0;
+    const ruang = ujian ? this.ruangPeta(entri, perKey) : null;   /* (v1.17) satu ruang = satu gabung ujian / aturan ruang bersama */
     sibuk.forEach(list => {
       for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
         const a = list[i], b = list[j];
@@ -234,6 +235,7 @@ const Dom = {
         if (((a.e.pola || a.u.pola) === 'Smt7') !== ((b.e.pola || b.u.pola) === 'Smt7')) continue;   /* (v1.9) Semester 7 (Juni–Agustus) terpisah penuh */
         if (a.u.gabung && a.u.gabung === b.u.gabung) continue;
         if (a.e.gabung && a.e.gabung === b.e.gabung) continue;   /* (v1.12) gabung khusus ujian */
+        if (ruang && ruang.has(a.e.uid) && ruang.get(a.e.uid) === ruang.get(b.e.uid)) continue;   /* (v1.17) satu ruang, satu pengawas */
         if (a.u.tahfidz && b.u.tahfidz) continue;
         if (a.peran === 'awas' && b.peran === 'awas') continue;   /* (v1.16) pengawas ganda dicek terpisah di Generate Ujian */
         bentrok++;
@@ -243,6 +245,35 @@ const Dom = {
       }
     });
     return { masalah, bentrok };
+  },
+  /* ---------- (v1.17) ruang ujian bersama: satu ruang, satu pengawas, MK & penguji boleh beda ---------- */
+  ujianRuang() { return this.memo('ujRuang', () => { const l = this.setJson('UJIAN_RUANG', []); return Array.isArray(l) ? l.filter(r => r && Array.isArray(r.kelas) && r.kelas.length) : []; }); },
+  /** Kelas (unit) & hari ujian cocok dengan aturan ruang bersama? smt/hari kosong = semua; "Senin 2" = hari Senin. */
+  ruangCocok(r, u, hari) {
+    if (!r || r.aktif === false || !u || !r.kelas.includes(u.kelas)) return false;
+    if (Array.isArray(r.smt) && r.smt.length && !r.smt.map(Number).includes(+u.smt)) return false;
+    const b = this.hariUj(hari).base;
+    return !(Array.isArray(r.hari) && r.hari.length) || r.hari.includes(b === 'Minggu' ? 'Ahad' : b);
+  },
+  ruangTeks(r) {
+    return (r.kelas || []).join(' + ') + (r.smt && r.smt.length ? ' · smt ' + r.smt.join(', ') : '') + ' · ' + (r.hari && r.hari.length ? (r.hari.length === 5 && !r.hari.includes('Sabtu') && !r.hari.includes('Ahad') ? 'Senin–Jumat' : r.hari.join(', ')) : 'semua hari');
+  },
+  /** Peta uid → id ruang. Kartu di pola·hari·sesi yang sama menjadi satu ruang bila satu gabung ujian atau satu aturan
+   *  ruang bersama (disatukan berantai). Ujian Tugas tidak menempati ruang. Kartu sendirian → uid-nya sendiri. */
+  ruangPeta(entri, perKey) {
+    const um = this.unitMap(perKey), ind = new Map(), aturan = this.ujianRuang();
+    const cari = (k) => { let p = k; while (ind.get(p) !== p) p = ind.get(p); ind.set(k, p); return p; };
+    const satukan = (a, b) => { const ra = cari(a), rb = cari(b); if (ra !== rb) ind.set(rb, ra); };
+    const ok = entri.filter(e => um.has(e.uid) && String(e.sifat || '').toUpperCase() !== 'TUGAS');
+    ok.forEach(e => ind.set(e.uid, e.uid));
+    const pertama = new Map(), masuk = (k, uid) => { if (pertama.has(k)) satukan(pertama.get(k), uid); else pertama.set(k, uid); };
+    ok.forEach(e => {
+      const u = um.get(e.uid), sl = (e.pola || u.pola) + '|' + e.hari + '|' + e.sesi;
+      if (e.gabung) masuk('G|' + e.gabung + '|' + sl, e.uid);
+      aturan.forEach((r, i) => { if (this.ruangCocok(r, u, e.hari)) masuk('R|' + i + '|' + sl, e.uid); });
+    });
+    const out = new Map(); ok.forEach(e => out.set(e.uid, cari(e.uid)));
+    return out;
   },
   /** (v1.16) Penguji yang hadir di ruang ujian: tanpa pengawas → semua pengampu; pengawas = salah satu pengampu → dia saja;
    *  pengawas orang lain → tidak ada (penguji diwakili pengawas, tidak dihitung bentrok). Ujian Tugas → tidak ada. */

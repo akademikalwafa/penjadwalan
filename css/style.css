@@ -822,6 +822,14 @@ body.ada-sb #main { padding-bottom: 110px; }
 /* (v1.16) pengawas mewakili penguji: tidak dihitung bentrok penguji */
 .sgc .uj-pgw .uj-wk { flex: none; font-style: normal; font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 0 4px; border-radius: 6px; background: rgba(21, 128, 61, .14); color: var(--ok, #15803d); line-height: 14px; }
 .sgc .flag.uj-gb { background: color-mix(in srgb, var(--accent, #f59e0b) 22%, transparent); color: var(--accent-h, #b45309); }
+/* (v1.17) ruang ujian bersama */
+.sgc .flag.uj-rg { background: rgba(79, 70, 229, .14); color: #4338CA; }
+[data-theme="dark"] .sgc .flag.uj-rg { background: rgba(129, 140, 248, .22); color: #C7D2FE; }
+.uj-ruang-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; color: var(--text-2, #475569); cursor: pointer; }
+.uj-ruang-info .ic { width: 13px; height: 13px; }
+.uj-ruang-info span { padding: 2px 8px; border-radius: 99px; background: rgba(79, 70, 229, .10); color: #4338CA; }
+[data-theme="dark"] .uj-ruang-info span { background: rgba(129, 140, 248, .18); color: #C7D2FE; }
+
 
 /* v1.14 · Generate Ujian: filter, sorot dosen (penguji/pengawas), hari tambahan */
 .uj-filter .input.sm { min-width: 0; max-width: 165px; }
