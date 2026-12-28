@@ -452,7 +452,7 @@ const GridJ = {
   tabel(cfg) {
     const slots = cfg.filterHari ? cfg.slots.filter(s => s.hari === cfg.filterHari) : cfg.slots, hari = [...new Set(slots.map(s => s.hari))];
     const akhirHari = new Set(); hari.forEach(h => { const l = slots.filter(s => s.hari === h); akhirHari.add(l[l.length - 1].key); });
-    let h = '<table class="sg sg-fix ' + (cfg.kelas || '') + '" style="--n:' + Math.max(1, slots.length) + '"><thead><tr><th class="rh" rowspan="2">KELAS / ROMBEL</th>' + hari.map(x => '<th colspan="' + slots.filter(s => s.hari === x).length + '"' + (cfg.merah && cfg.merah.has(x) ? ' class="hr-merah" title="Tanggal merah"' : '') + '>' + x + (cfg.merah && cfg.merah.has(x) ? ' <small>· tanggal merah</small>' : '') + '</th>').join('') + '</tr><tr>' +
+    let h = '<table class="sg sg-fix ' + (cfg.kelas || '') + '" style="--n:' + Math.max(1, slots.length) + '"><thead><tr><th class="rh" rowspan="2">KELAS / ROMBEL</th>' + hari.map(x => '<th colspan="' + slots.filter(s => s.hari === x).length + '"' + (cfg.merah && cfg.merah.has(x) ? ' class="hr-merah" title="Tanggal merah"' : '') + '>' + (cfg.labelHari ? cfg.labelHari(x) : x) + (cfg.merah && cfg.merah.has(x) ? ' <small>· tanggal merah</small>' : '') + '</th>').join('') + '</tr><tr>' +
       slots.map(s => '<th' + (cfg.merah && cfg.merah.has(s.hari) ? ' class="hr-merah"' : '') + '>S' + s.sesi + '<small>' + s.mulai + '–' + s.selesai + '</small></th>').join('') + '</tr></thead><tbody>';
     cfg.rombel.forEach(rb => {
       h += '<tr><td class="rh"><div class="rb" style="--c:' + attr(rb.warna) + '"><b>' + esc(rb.label) + '</b><small>' + esc(rb.sub || '') + '</small></div></td>' +
@@ -776,7 +776,7 @@ defPage('jadwal', {
    ===================================================================== */
 defPage('ujian', {
   deps: ['Ujian', 'Jadwal', 'Realisasi', 'Kurikulum', 'Dosen', 'Pengaturan', 'JamSesi'], refreshTabel: ['Ujian', 'Jadwal', 'Realisasi'],
-  st: { jenis: 'UTS', pola: 'Reguler', kerja: {}, per: '' },
+  st: { jenis: 'UTS', pola: 'Reguler', kerja: {}, per: '', prodi: '', smt: '', kelas: '', hari: '', sorot: '', sorotBaris: false },
   /* (v1.6) Generate Ujian dapat dibuka untuk semester berjalan (mis. UAS Ganjil) saat semester berikutnya sedang disusun. */
   perPilihan() { const p = App.periode; return p.persiapan ? [p.berjalan.key, p.disusun.key] : [p.disusun.key]; },
   per() {
@@ -819,11 +819,33 @@ defPage('ujian', {
     /* (v1.12) pengawas yang sama di dua ruang pada slot yang sama (kecuali satu grup gabung ujian) */
     const pgw = new Map(); items.forEach(x => { if (!x.pengawas) return; const k = x.pengawas + '|' + x.pola + '|' + x.hari + '|' + x.sesi; if (!pgw.has(k)) pgw.set(k, []); pgw.get(k).push(x); });
     pgw.forEach(l => { if (new Set(l.map(x => x.gabung || x.k)).size < 2) return; l.forEach(x => { const kk = x.uid + '#' + x.hari + '|' + x.sesi; if (!cek.masalah.has(kk)) cek.masalah.set(kk, []); cek.masalah.get(kk).push('Pengawas ' + Dom.pengawasNama(x.pengawas) + ' juga mengawasi kelas lain di slot ini'); }); });
-    const slots = Dom.ujianSlots(pola), itP = items.filter(x => x.pola === pola);
-    const rombel = [...new Map(itP.map(x => um.get(x.uid)).filter(Boolean).map(u => [u.rombel, u])).values()].sort(Dom.rombelUrut).map(u => ({ key: u.rombel, label: u.prodi + ' · Smt ' + u.smt + ' (' + u.kelas + ')', sub: Dom.prodiNama(u.prodi), warna: Dom.prodiWarna(u.prodi) }));
+    const itP = items.filter(x => x.pola === pola), tambah = this.hariTambah(per, pola, itP), slots = Dom.ujianSlotsPlus(pola, tambah), dasarH = new Set(Dom.ujianSlots(pola).map(x => x.hari));
+    if (s.hari && !slots.some(x => x.hari === s.hari)) s.hari = '';
+    const pu = Pages['cetak-hadir-ujian'], mulai = pu && pu.mulai ? pu.mulai(per, s.jenis) : '';
+    /* (v1.14) filter prodi / semester / kelas + sorot dosen (penguji atau pengawas) */
+    const romAll = [...new Map(itP.map(x => um.get(x.uid)).filter(Boolean).map(u => [u.rombel, u])).values()].sort(Dom.rombelUrut);
+    const sorotRb = s.sorot && s.sorotBaris ? new Set(itP.filter(x => this.peranSorot(x, um)).map(x => um.get(x.uid).rombel)) : null;
+    const rombel = romAll.filter(u => (!s.prodi || u.prodi === s.prodi) && (!s.smt || String(u.smt) === s.smt) && (!s.kelas || u.kelas === s.kelas) && (!sorotRb || sorotRb.has(u.rombel)))
+      .map(u => ({ key: u.rombel, label: u.prodi + ' · Smt ' + u.smt + ' (' + u.kelas + ')', sub: Dom.prodiNama(u.prodi), warna: Dom.prodiWarna(u.prodi) }));
+    const nDs = new Map(); items.forEach(x => { const u = um.get(x.uid); if (!u) return; u.dosen.forEach(id => { const o = nDs.get(id) || { u: 0, p: 0 }; o.u++; nDs.set(id, o); }); if (x.pengawas && DB.get('Dosen', 'ID', x.pengawas)) { const o = nDs.get(x.pengawas) || { u: 0, p: 0 }; o.p++; nDs.set(x.pengawas, o); } });
+    if (s.sorot && !nDs.has(s.sorot)) nDs.set(s.sorot, { u: 0, p: 0 });
+    const sorotSel = '<select class="input sm" style="width:auto;max-width:300px" data-ch="sorot" title="Sorot (tebalkan) kartu satu dosen: sebagai penguji atau pengawas"><option value="">Sorot dosen: — tidak ada —</option>' +
+      opsi([...nDs.keys()].map(id => ({ v: id, l: Dom.dosenNama(id) || id, o: nDs.get(id) })).sort((a, b) => norm(a.l).localeCompare(norm(b.l))).map(d => ({ v: d.v, l: d.l + ' (' + d.o.u + ' uji' + (d.o.p ? ' · ' + d.o.p + ' awas' : '') + ')' })), s.sorot) + '</select>';
+    const pilih = (k, judul, l) => '<select class="input sm" style="width:auto" data-ch="' + k + '"><option value="">' + judul + '</option>' + opsi(l, s[k]) + '</select>';
+    const nTambah = tambah.filter(h => !dasarH.has(h)).length;
+    const filterBar = '<div class="row uj-filter" style="margin-top:10px;gap:8px">' + ic('filter', 'ic-sm') +
+      pilih('hari', 'Semua Hari', [...new Set(slots.map(x => x.hari))].map(h => ({ v: h, l: Dom.hariLabel(h) }))) +
+      pilih('prodi', 'Semua Prodi', [...new Set(romAll.map(u => u.prodi))].map(k => ({ v: k, l: Dom.prodiNama(k) }))) +
+      pilih('smt', 'Semua Semester', [...new Set(romAll.map(u => u.smt))].sort((a, b) => a - b).map(x => ({ v: String(x), l: 'Semester ' + x }))) +
+      pilih('kelas', 'Semua Kelas', [...new Set(romAll.map(u => u.kelas))].map(k => ({ v: k, l: k }))) + sorotSel +
+      (s.sorot ? '<label class="chk"><input type="checkbox" data-ch="sorotBaris" ' + (s.sorotBaris ? 'checked' : '') + '> Hanya kelas dosen ini</label>' : '') +
+      (s.prodi || s.smt || s.kelas || s.hari || s.sorot ? '<button class="btn btn-sm btn-ghost" data-a="resetF">' + ic('x', 'ic-sm') + 'Reset filter</button>' : '') + '<span class="sp"></span>' +
+      '<span class="faint" style="font-size:12px">' + rombel.length + ' dari ' + romAll.length + ' kelas</span>' +
+      '<button class="btn btn-sm" data-a="tambahHari" title="Tambah hari ujian (mis. ujian lebih dari seminggu)">' + ic('calplus', 'ic-sm') + 'Tambah Hari' + (nTambah ? ' <span class="badge info">' + nTambah + '</span>' : '') + '</button></div>';
     const isi = new Map(); itP.forEach(x => { const u = um.get(x.uid); if (!u) return; const k = u.rombel + '#' + x.hari + '|' + x.sesi; if (!isi.has(k)) isi.set(k, []); isi.get(k).push(x); });
     const kartu = (x) => { const u = um.get(x.uid); if (!u) return ''; const m = cek.masalah.get(x.uid + '#' + x.hari + '|' + x.sesi) || [];
-      return '<div class="sgc' + (m.length ? ' konflik' : '') + (/BENTROK/.test(x.catatan || '') ? ' warn' : '') + '" data-k="' + attr(x.k) + '" style="--dc:' + Dom.warnaDosen(u.dosen[0]) + '" title="' + attr(u.kur.NamaMK + (x.catatan ? '\n' + x.catatan : '') + (m.length ? '\n⚠ ' + m.join('\n⚠ ') : '')) + '"><div class="top"><span class="sks">2 SKS · 90 Mnt</span>' + (u.gabung ? '<span class="flag gb">Gabung</span>' : '') + (x.gabung ? '<span class="flag gb uj-gb" title="' + attr('Gabung ujian dengan ' + this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + '-' + uy.smt + ' ' + uy.kelas + (uy.kur.KodeMK !== u.kur.KodeMK ? ' · ' + uy.kur.NamaMK : '') : ''; }).join(', ')) + '">Gabung Ujian</span>' : '') + '</div><div class="mk">' + esc(u.kur.NamaMK) + '</div><div class="ds">Penguji: ' + esc(Dom.dosenTeks(u, ' & ')) + '</div>' + (x.pengawas ? '<div class="ds uj-pgw" title="' + attr('Pengawas: ' + Dom.pengawasNama(x.pengawas)) + '">' + ic('user', 'ic-sm') + '<span>' + esc(Dom.pengawasNama(x.pengawas)) + '</span></div>' : '') + (x.catatan ? '<div class="t-sub" style="font-size:10px">' + esc(x.catatan) + '</div>' : '') + (m.length ? '<div class="why">⚠ ' + esc(m[0]) + '</div>' : '') + '</div>'; };
+      const ps = s.sorot ? this.peranSorot(x, um) : '';
+      return '<div class="sgc' + (m.length ? ' konflik' : '') + (/BENTROK/.test(x.catatan || '') ? ' warn' : '') + (ps ? ' on-sorot' + (ps === 'pengawas' ? ' pgw' : '') : '') + '" data-k="' + attr(x.k) + '" style="--dc:' + Dom.warnaDosen(u.dosen[0]) + '" title="' + attr(u.kur.NamaMK + (x.catatan ? '\n' + x.catatan : '') + (m.length ? '\n⚠ ' + m.join('\n⚠ ') : '')) + '"><div class="top"><span class="sks">2 SKS · 90 Mnt</span>' + (u.gabung ? '<span class="flag gb">Gabung</span>' : '') + (x.gabung ? '<span class="flag gb uj-gb" title="' + attr('Gabung ujian dengan ' + this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + '-' + uy.smt + ' ' + uy.kelas + (uy.kur.KodeMK !== u.kur.KodeMK ? ' · ' + uy.kur.NamaMK : '') : ''; }).join(', ')) + '">Gabung Ujian</span>' : '') + '</div><div class="mk">' + esc(u.kur.NamaMK) + '</div><div class="ds">Penguji: ' + esc(Dom.dosenTeks(u, ' & ')) + '</div>' + (x.pengawas ? '<div class="ds uj-pgw" title="' + attr('Pengawas: ' + Dom.pengawasNama(x.pengawas)) + '">' + ic('user', 'ic-sm') + '<span>' + esc(Dom.pengawasNama(x.pengawas)) + '</span></div>' : '') + (x.catatan ? '<div class="t-sub" style="font-size:10px">' + esc(x.catatan) + '</div>' : '') + (m.length ? '<div class="why">⚠ ' + esc(m[0]) + '</div>' : '') + '</div>'; };
     this._items = w.map;
     this.el.innerHTML = head + this.pemilihPer() +
       '<div class="tabcards"><button class="' + (s.jenis === 'UTS' ? 'on' : '') + '" data-a="jenis" data-v="UTS"><span class="ik">' + ic('filetext') + '</span><span><b>UTS (Ujian Tengah Semester)</b><small>' + ((this.st.kerja[per + '|UTS'] || {}).kotor ? 'Belum disimpan' : DB.rows('Ujian').some(j => j.TA + ' ' + j.Semester === per && j.Jenis === 'UTS') ? 'Tersimpan' : 'Belum disusun') + '</small></span></button>' +
@@ -834,9 +856,10 @@ defPage('ujian', {
       kpi({ lb: 'Prioritas Sesi Utama', vl: pctUtama + '%', ic: 'clock', cls: 'ok', bar: pctUtama, barCls: 'ok', ft: 'Reguler & Ma\'had Aly di sesi 1–2' }) +
       kpi({ lb: 'Bentrok Penguji', vl: cek.bentrok, ic: cek.bentrok ? 'alert' : 'shield', cls: cek.bentrok ? 'err' : 'ok', ft: cek.bentrok ? 'Geser kartu bertanda merah' : 'Tidak ada bentrok' }) + '</div>' +
       '<div class="card card-b" style="margin-bottom:14px"><div class="row"><div class="seg"><button data-a="pola" data-v="Reguler" class="' + (pola === 'Reguler' ? 'on' : '') + '">Pola Reguler &amp; Ma\'had Aly (Senin–Jumat)</button><button data-a="pola" data-v="Hybrid" class="' + (pola === 'Hybrid' ? 'on' : '') + '">Pola Hybrid (Jumat Sore–Sabtu)</button></div>' + this.merahChip(per, pola) + '<span class="sp"></span>' +
-      '<div class="legend">' + Dom.prodi().map(p => '<span><i style="background:' + p.Warna + ';border-radius:50%"></i>' + esc(p.Kode) + '</span>').join('') + '</div></div></div>' +
-      '<div class="card" id="uj-root" data-gv="1"><div class="card-h"><h3>' + ic('grid') + 'Matriks Jadwal ' + (s.jenis === 'UTS' ? 'Ujian Tengah Semester' : 'Ujian Akhir Semester') + ' (Pola ' + pola + ')</h3><span class="sp"></span><span class="muted" style="font-size:12.5px">Standar durasi: 90 menit / sesi · seret kartu untuk mengubah</span>' + GridView.kontrol() + '</div>' +
-      '<div class="sg-wrap">' + (items.length ? GridJ.tabel({ slots, rombel, isi, kelas: 'warna' + GridView.kelas(), kartu, merah: this.merah(per) }) : kosong('Belum ada jadwal ' + s.jenis + '. Tekan <b>Generate Ujian Otomatis</b>.', 'zap')) + '</div></div>' +
+      '<div class="legend">' + Dom.prodi().map(p => '<span><i style="background:' + p.Warna + ';border-radius:50%"></i>' + esc(p.Kode) + '</span>').join('') + '</div></div>' + filterBar + '</div>' +
+      (s.sorot ? this.sorotInfo(itP, um, slots, pola) : '') +
+      '<div class="card' + (s.sorot ? ' sorot' : '') + '" id="uj-root" data-gv="1"><div class="card-h"><h3>' + ic('grid') + 'Matriks Jadwal ' + (s.jenis === 'UTS' ? 'Ujian Tengah Semester' : 'Ujian Akhir Semester') + ' (Pola ' + pola + ')</h3><span class="sp"></span><span class="muted" style="font-size:12.5px">Standar durasi: 90 menit / sesi · seret kartu untuk mengubah</span>' + GridView.kontrol() + '</div>' +
+      '<div class="sg-wrap">' + (items.length ? GridJ.tabel({ slots, rombel, isi, kelas: 'warna' + GridView.kelas(), kartu, merah: this.merah(per), filterHari: s.hari, labelHari: (h) => this.labelHari(h, mulai, dasarH, itP) }) : kosong('Belum ada jadwal ' + s.jenis + '. Tekan <b>Generate Ujian Otomatis</b>.', 'zap')) + '</div></div>' +
       '<div class="card" style="margin-top:16px"><div class="card-h"><h3>' + ic('book') + 'Jadwal Ujian Tahfidz &amp; Imtihan Syafahi (Di Luar Jadwal Tertulis)</h3><span class="badge orange">PRD 5.11 Dikecualikan</span><div class="sub">Mata kuliah tahfidz tidak dicantumkan dalam lembar ujian tertulis; pengujian dilakukan melalui setoran langsung.</div></div>' +
       '<div class="tbl-wrap"><table class="tbl compact"><thead><tr><th>Mata Kuliah</th><th>Kelas / Prodi</th><th>Beban SKS</th><th>Penguji</th><th>Status</th></tr></thead><tbody>' +
       (tahfidz.map(u => '<tr><td><b>' + esc(u.kur.NamaMK) + '</b>' + (u.kur.NamaArab ? '<div class="arab muted">' + esc(u.kur.NamaArab) + '</div>' : '') + '</td><td>' + esc(u.prodi + ' Smt ' + u.smt) + ' ' + badgeKelas(u.kelas) + '</td><td>' + u.sks + ' SKS (Praktik)</td><td>' + esc(Dom.dosenTeks(u) || '—') + '</td><td><span class="badge info dot">Terjadwal khusus</span></td></tr>').join('') || '<tr><td colspan="5" class="faint">Tidak ada mata kuliah tahfidz.</td></tr>') + '</tbody></table></div></div>' +
@@ -850,6 +873,59 @@ defPage('ujian', {
   },
   /** (v1.9) Hari merah (tanggal merah) per periode·jenis ujian — dihindari generator, tetap boleh diisi manual. */
   merah(per) { const l = (Dom.setJson('UJIAN_MERAH', {}) || {})[per + '|' + this.st.jenis]; return new Set(Array.isArray(l) ? l : []); },
+  /* ---------- (v1.14) hari ujian tambahan, sorot dosen ---------- */
+  /** Hari tambahan untuk pola ini: tersimpan di Pengaturan + hari yang sudah dipakai kartu (mis. data lama). */
+  hariTambah(per, pola, itP) {
+    const dasar = new Set(Dom.ujianSlots(pola).map(x => x.hari));
+    return [...new Set(Dom.ujianHariSet(per, this.st.jenis, pola).concat((itP || []).map(x => x.hari)).filter(h => h && !dasar.has(h)))].sort((a, b) => Dom.hariUrut(a) - Dom.hariUrut(b));
+  },
+  /** Kepala kolom hari: nama (+ pekan), tanggal bila pekan ujian diketahui, tombol hapus untuk hari tambahan yang kosong. */
+  labelHari(h, mulai, dasarH, itP) {
+    const d = mulai ? Doc.tglHari(mulai, h) : null, ext = !dasarH.has(h), n = ext ? itP.filter(x => x.hari === h).length : 0, simpan = Dom.ujianHariSet(this.per(), this.st.jenis, this.st.pola).includes(h);
+    return esc(Dom.hariLabel(h)) + (d ? ' <small class="uj-tgl">' + d.getDate() + ' ' + BLN3[d.getMonth()] + '</small>' : '') +
+      (ext ? ' <span class="uj-tbh" title="Hari tambahan">+</span>' + (simpan ? '<button class="uj-hps" data-a="hapusHari" data-v="' + attr(h) + '" title="' + (n ? 'Pindahkan dulu ' + n + ' kartu dari hari ini' : 'Hapus hari tambahan ini') + '"' + (n ? ' data-n="' + n + '"' : '') + '>' + ic('x', 'ic-sm') + '</button>' : '') : '');
+  },
+  /** Peran dosen yang disorot pada kartu: 'penguji', 'pengawas', atau ''. */
+  peranSorot(x, um) { const id = this.st.sorot, u = um.get(x.uid); if (!id || !u) return ''; return u.dosen.includes(id) ? 'penguji' : x.pengawas === id ? 'pengawas' : ''; },
+  /** Ringkasan dosen yang disorot: sesi per hari (penguji/pengawas) + tanda bila dua tugas di slot yang sama. */
+  sorotInfo(itP, um, slots, pola) {
+    const id = this.st.sorot, nama = Dom.dosenNama(id) || id, semua = [...this.w().map.values()].map(x => ({ x, p: this.peranSorot(x, um) })).filter(o => o.p);
+    const lain = semua.filter(o => o.x.pola !== pola).length, ini = semua.filter(o => o.x.pola === pola);
+    const hari = [...new Set(ini.map(o => o.x.hari))].sort((a, b) => Dom.hariUrut(a) - Dom.hariUrut(b));
+    let nGanda = 0;
+    const baris = hari.map(h => {
+      const sesi = [...new Set(ini.filter(o => o.x.hari === h).map(o => +o.x.sesi))].sort((a, b) => a - b);
+      return '<div class="so-h"><b>' + esc(Dom.hariLabel(h, true)) + '</b><div class="so-s">' + sesi.map(sn => { const l = ini.filter(o => o.x.hari === h && +o.x.sesi === sn), sl = Dom.ujianSlot(pola, h, sn), grup = new Set(l.map(o => o.x.gabung || o.x.k)), ganda = grup.size > 1; if (ganda) nGanda++;
+        return '<span class="so-c' + (ganda ? ' ganda' : '') + '" title="' + attr(l.map(o => { const u = um.get(o.x.uid); return (o.p === 'pengawas' ? 'Mengawasi: ' : 'Menguji: ') + (u ? u.kur.NamaMK + ' · ' + u.prodi + ' ' + u.smt + ' ' + u.kelas : ''); }).join('\n')) + '">S' + sn + '<small>' + (sl ? esc(sl.mulai) : '') + '</small><em>' + l.map(o => o.p === 'pengawas' ? 'P' : 'U').join('·') + '</em></span>'; }).join('') + '</div></div>';
+    });
+    return '<div class="card sorot-info" id="sorot-info"><div class="card-h"><h3>' + ic('eye') + 'Sorot: ' + esc(nama) + '</h3><span class="badge info">' + ini.filter(o => o.p === 'penguji').length + ' menguji · ' + ini.filter(o => o.p === 'pengawas').length + ' mengawasi · ' + hari.length + ' hari</span>' +
+      (nGanda ? '<span class="badge err">' + nGanda + ' slot bertugas ganda</span>' : ini.length ? '<span class="badge ok">Tidak ada tugas ganda</span>' : '') + (lain ? '<span class="badge">+' + lain + ' di pola lain</span>' : '') +
+      '<span class="sp"></span><button class="btn btn-sm btn-ghost" data-a="sorot" data-v="">' + ic('x', 'ic-sm') + 'Hapus sorotan</button></div>' +
+      '<div class="card-b">' + (baris.length ? '<div class="so-list">' + baris.join('') + '</div>' : '<span class="faint">Dosen ini tidak menguji/mengawasi di pola ' + esc(pola) + '.</span>') +
+      '<div class="help" style="margin-top:8px">U = menguji, P = mengawasi. Kartu dosen ini ditebalkan (garis putus-putus = sebagai pengawas), kartu lain diredupkan.</div></div></div>';
+  },
+  /** (v1.14) Pindahkan kartu (beserta kartu gabung ujiannya) ke hari/sesi tertentu — praktis untuk hari tambahan yang jauh di kanan matriks. */
+  pindahDialog(it) {
+    const per = this.per(), um = Dom.unitMap(per), u = um.get(it.uid); if (!u) return;
+    const itP = [...this.w().map.values()].filter(x => x.pola === it.pola), slots = Dom.ujianSlotsPlus(it.pola, this.hariTambah(per, it.pola, itP));
+    const isi = (sl) => itP.filter(x => x.k !== it.k && x.hari === sl.hari && String(x.sesi) === String(sl.sesi) && (um.get(x.uid) || {}).rombel === u.rombel).map(x => um.get(x.uid).kur.NamaMK);
+    Modal.buka({ title: 'Pindahkan ke hari / sesi', sub: esc(u.kur.NamaMK) + ' · ' + esc(Dom.rombelLabel(u.prodi, u.angkatan, u.kelas, per, true)) + ' · sekarang ' + esc(Dom.hariLabel(it.hari) + ' S' + it.sesi), icon: 'calplus',
+      body: '<div class="field"><label>Hari & sesi tujuan</label><select class="input" id="pd-slot">' + slots.map(sl => { const l = isi(sl); return '<option value="' + attr(sl.key) + '"' + (sl.hari === it.hari && String(sl.sesi) === String(it.sesi) ? ' selected' : '') + '>' + esc(Dom.hariLabel(sl.hari) + ' · S' + sl.sesi + ' (' + sl.mulai + '–' + sl.selesai + ')' + (l.length ? ' — ditukar dengan ' + l.join(', ') : '')) + '</option>'; }).join('') + '</select>' +
+        '<span class="help">Hari tambahan dibuat lewat tombol <b>Tambah Hari</b>. Bila slot tujuan sudah terisi di kelas ini, kartunya ditukar.' + (it.gabung ? ' Kartu gabung ujian ikut dipindah.' : '') + '</span></div>',
+      foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('check') + 'Pindahkan</button>',
+      acts: { ok: (b, e, m) => { const v = $('#pd-slot', m.el).value, i = v.lastIndexOf('|'); m.close(); this.jatuh(it, { slot: v, rb: u.rombel }); toast('Dipindah ke ' + Dom.hariLabel(v.slice(0, i)) + ' S' + v.slice(i + 1) + '. Tekan Simpan.'); } } });
+  },
+  /** Calon hari tambahan: hari biasa yang belum dipakai pada pekan 1, lalu pekan 2–4. */
+  kandidatHari(pola, ada) {
+    const dasar = pola === 'Hybrid' ? Dom.hariPola('Hybrid') : Dom.HARI_MINGGU, out = [];
+    for (let pk = 1; pk <= 4 && out.length < 10; pk++) dasar.forEach(h => { const n = pk === 1 ? h : h + ' ' + pk; if (!ada.has(n) && out.length < 10) out.push(n); });
+    return out;
+  },
+  async simpanHari(list, btn) {
+    const r = await denganSibuk(btn, '', () => api('ujian.hari', { periode: this.per(), jenis: this.st.jenis, pola: this.st.pola, hari: list }));
+    if (r.success) { toast(r.message, 'info'); this.render(); }
+    return r;
+  },
   merahChip(per, pola) {
     const m = this.merah(per), hari = pola === 'Hybrid' ? Dom.hariPola('Hybrid') : Dom.hariReg();
     return '<div class="row gap-s uj-merah"><span class="lbl" title="Klik hari untuk menandai / melepas tanggal merah. Generate Ujian menghindari hari merah; kartu tetap bisa diseret ke sana (mis. ujian berupa tugas).">' + ic('cal', 'ic-sm') + ' TANGGAL MERAH:</span>' +
@@ -934,6 +1010,7 @@ defPage('ujian', {
       { label: 'Tulis manual pengawas…', icon: 'edit', fn: () => this.pengawasDialog(it, true) },
       it.pengawas ? { label: 'Hapus pengawas', icon: 'trash', fn: () => { it.pengawas = ''; this.w().kotor = true; this.render(); } } : null,
       { sep: true },
+      { label: 'Pindahkan ke hari / sesi…', icon: 'calplus', fn: () => this.pindahDialog(it) },
       { label: 'Ganti penguji / dosen…', icon: 'user', fn: () => Pages.jadwal.gantiDosen(u, per) }].concat(per === App.periode.disusun.key ? [{ label: 'Lihat di Realisasi Kurikulum', icon: 'ext', fn: () => App.nav('realisasi', { q: u.kur.KodeMK }) }] : []).filter(Boolean));
   },
   acts: {
@@ -946,9 +1023,26 @@ defPage('ujian', {
       if (r.success) { toast(r.message + (m.has(h) ? ' Generate ulang agar ujian dipindah dari hari itu; hari merah tetap bisa diisi manual.' : ''), 'info'); this.render(); }
     },
     pola(b) { this.st.pola = b.dataset.v; this.render(); },
+    resetF() { Object.assign(this.st, { prodi: '', smt: '', kelas: '', hari: '', sorot: '', sorotBaris: false }); this.render(); },
+    sorot(b) { this.st.sorot = b.dataset.v || ''; this.render(); },
+    /** (v1.14) Tambah hari ujian: pilih dari daftar hari berikutnya (pekan 1 yang belum dipakai, pekan 2, 3, …). */
+    tambahHari(b) {
+      const per = this.per(), pola = this.st.pola, itP = [...this.siapkan().map.values()].filter(x => x.pola === pola);
+      const ada = new Set(Dom.ujianSlotsPlus(pola, this.hariTambah(per, pola, itP)).map(x => x.hari)), kand = this.kandidatHari(pola, ada);
+      const pu = Pages['cetak-hadir-ujian'], mulai = pu && pu.mulai ? pu.mulai(per, this.st.jenis) : '', r = b.getBoundingClientRect();
+      const tgl = (h) => { const d = mulai ? Doc.tglHari(mulai, h) : null; return d ? ' · ' + d.getDate() + ' ' + BLN3[d.getMonth()] : ''; };
+      Ctx.buka(r.left, r.bottom + 4, [{ head: 'Tambah hari ujian ' + this.st.jenis + ' · pola ' + pola }].concat(kand.map(h => ({ label: Dom.hariLabel(h) + tgl(h), icon: 'calplus', fn: () => this.simpanHari(Dom.ujianHariSet(per, this.st.jenis, pola).concat(h), b) })))
+        .concat(kand.length ? [] : [{ label: 'Tidak ada hari lain yang bisa ditambahkan', icon: 'info', dis: true }]));
+    },
+    async hapusHari(b) {
+      const h = b.dataset.v, n = +b.dataset.n || 0;
+      if (n) return toast('Pindahkan dulu ' + n + ' kartu dari ' + Dom.hariLabel(h) + ' ke hari lain, lalu hapus harinya.', 'warn');
+      if (!(await konfirmasi('Hapus hari tambahan <b>' + esc(Dom.hariLabel(h)) + '</b> dari jadwal ' + esc(this.st.jenis) + '?', { ok: 'Hapus', icon: 'trash' }))) return;
+      this.simpanHari(Dom.ujianHariSet(this.per(), this.st.jenis, this.st.pola).filter(x => x !== h), null);
+    },
     async generate(b) {
-      const w = this.w();
-      if (w.map && w.map.size && !(await konfirmasi('Susun ulang jadwal ' + this.st.jenis + '? Pengaturan manual akan diganti hasil otomatis.', { ok: 'Generate', icon: 'zap' }))) return;
+      const w = this.w(), nExt = w.map ? [...w.map.values()].filter(x => !Dom.ujianSlots(x.pola).some(y => y.hari === x.hari)).length : 0;
+      if (w.map && w.map.size && !(await konfirmasi('Susun ulang jadwal ' + this.st.jenis + '? Pengaturan manual akan diganti hasil otomatis.' + (nExt ? '\n\n' + nExt + ' kartu di hari tambahan akan kembali ke pekan pertama (hari tambahannya tetap ada).' : ''), { ok: 'Generate', icon: 'zap' }))) return;
       const r = await denganSibuk(b, 'Menyusun…', () => api('ujian.generate', { jenis: this.st.jenis, periode: this.per() }));
       if (!r.success) return;
       const lama = w.map || new Map();
@@ -962,7 +1056,7 @@ defPage('ujian', {
     async excel() {
       const per = this.per(), um = Dom.unitMap(per), items = [...this.siapkan().map.values()];
       const rows = [['Jenis', 'Pola', 'Hari', 'Sesi', 'Jam', 'Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'Penguji', 'Pengawas', 'Gabung Ujian', 'Catatan']];
-      items.sort((a, b) => (URUT_HARI[a.hari] || 9) - (URUT_HARI[b.hari] || 9) || a.sesi - b.sesi).forEach(x => { const u = um.get(x.uid); if (!u) return; rows.push([this.st.jenis, x.pola, x.hari, x.sesi, Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), Dom.pengawasNama(x.pengawas), this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + ' Smt ' + uy.smt + ' ' + uy.kelas : ''; }).join(', '), x.catatan || '']); });
+      items.sort((a, b) => Dom.hariUrut(a.hari) - Dom.hariUrut(b.hari) || a.sesi - b.sesi).forEach(x => { const u = um.get(x.uid); if (!u) return; rows.push([this.st.jenis, x.pola, Dom.hariLabel(x.hari), x.sesi, Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), Dom.pengawasNama(x.pengawas), this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + ' Smt ' + uy.smt + ' ' + uy.kelas : ''; }).join(', '), x.catatan || '']); });
       await Excel.tulis('Jadwal ' + this.st.jenis + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: this.st.jenis, rows, lebar: [6, 9, 9, 5, 13, 24, 16, 5, 10, 36, 32, 26, 28, 30] }]);
     },
     cetak() {
@@ -996,6 +1090,12 @@ defPage('ujian', {
         simpan: 'per', tata: 'UJIAN_KELAS', namaFile: 'Jadwal ' + jenis + ' per Kelas — ' + Dom.perLabel(per).replace('/', '-'),
         buat: (ctx) => l.map(rb => Doc.jadwalUjianKelas(rb, per, { jenis, mulai, semua, entri: semua.filter(x => um.get(x.uid).rombel === rb.key) }, ctx)) });
     }
+  },
+  /* (v1.14) filter tampilan & sorot dosen */
+  ch: {
+    hari(t) { this.st.hari = t.value; this.render(); }, prodi(t) { this.st.prodi = t.value; this.render(); },
+    smt(t) { this.st.smt = t.value; this.render(); }, kelas(t) { this.st.kelas = t.value; this.render(); },
+    sorot(t) { this.st.sorot = t.value; this.render(); }, sorotBaris(t) { this.st.sorotBaris = t.checked; this.render(); }
   },
   async simpan(btn) {
     for (const kunci of this.kerjaKotor()) {

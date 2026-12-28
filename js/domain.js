@@ -77,7 +77,31 @@ const Dom = {
     if (pola === 'Hybrid') return this.slots('Hybrid');
     return this.memo('uslot', () => { const out = []; this.hariReg().forEach(h => this.ujianSesi().forEach(s => out.push({ hari: h, sesi: +s.sesi, key: h + '|' + s.sesi, mulai: s.mulai, selesai: s.selesai, m0: this.menit(s.mulai), m1: this.menit(s.selesai) }))); return out; });
   },
-  jamSlot(pola, hari, sesi, ujian) { const s = (ujian ? this.ujianSlots(pola) : this.slots(pola)).find(x => x.hari === hari && String(x.sesi) === String(sesi)); return s ? s.mulai + '–' + s.selesai : ''; },
+  jamSlot(pola, hari, sesi, ujian) { const s = ujian ? this.ujianSlot(pola, hari, sesi) : this.slots(pola).find(x => x.hari === hari && String(x.sesi) === String(sesi)); return s ? s.mulai + '–' + s.selesai : ''; },
+  /* ---------- (v1.14) hari ujian tambahan: "Senin 2" = Senin pekan ke-2, "Sabtu" = hari di luar hari ujian biasa ---------- */
+  HARI_MINGGU: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+  hariUj(h) { const m = /^(\S+)(?: (\d+))?$/.exec(String(h || '').trim()); return { base: m ? m[1] : String(h || ''), pekan: m && m[2] ? Math.max(1, +m[2]) : 1 }; },
+  hariUrut(h) { const x = this.hariUj(h); return (x.pekan - 1) * 7 + (URUT_HARI[x.base] || 8); },
+  /** Label hari ujian: "Senin" atau "Senin · Pekan 2" (pendek: "Senin (P2)"). */
+  hariLabel(h, pendek) { const x = this.hariUj(h); return x.pekan > 1 ? x.base + (pendek ? ' (P' + x.pekan + ')' : ' · Pekan ' + x.pekan) : x.base; },
+  /** Hari tambahan tersimpan (Pengaturan UJIAN_HARI) untuk periode·jenis·pola. */
+  ujianHariSet(perKey, jenis, pola) { const l = (this.setJson('UJIAN_HARI', {}) || {})[perKey + '|' + jenis + '|' + pola]; return Array.isArray(l) ? l.map(String) : []; },
+  /** Slot ujian satu hari (hari biasa atau tambahan) — jam mengikuti hari dasarnya. */
+  slotHariUjian(pola, h) {
+    const b = this.hariUj(h).base, src = pola === 'Hybrid' ? this.slots('Hybrid').filter(x => x.hari === b) : this.ujianSesi().map(x => ({ sesi: +x.sesi, mulai: x.mulai, selesai: x.selesai }));
+    return src.map(x => ({ hari: h, sesi: +x.sesi, key: h + '|' + x.sesi, mulai: x.mulai, selesai: x.selesai, m0: this.menit(x.mulai), m1: this.menit(x.selesai), tambahan: true }));
+  },
+  /** Slot ujian + hari tambahan (daftar hari apa pun yang belum ada di slot biasa), urut hari/pekan. */
+  ujianSlotsPlus(pola, hariLain) {
+    const dasar = this.ujianSlots(pola), ada = new Set(dasar.map(x => x.hari));
+    const extra = [...new Set((hariLain || []).map(String).filter(h => h && !ada.has(h)))].sort((a, b) => this.hariUrut(a) - this.hariUrut(b));
+    if (!extra.length) return dasar;
+    return dasar.concat(...extra.map(h => this.slotHariUjian(pola, h))).sort((a, b) => this.hariUrut(a.hari) - this.hariUrut(b.hari) || a.sesi - b.sesi);
+  },
+  ujianSlot(pola, hari, sesi) {
+    const s = this.ujianSlots(pola).find(x => x.hari === hari && String(x.sesi) === String(sesi)); if (s) return s;
+    return this.slotHariUjian(pola, hari).find(x => String(x.sesi) === String(sesi)) || null;
+  },
 
   /* ---------- dosen ---------- */
   dosen() { return this.memo('dsn', () => DB.rows('Dosen').slice().sort(by(d => norm(d.Nama)))); },
@@ -183,7 +207,7 @@ const Dom = {
     const um = this.unitMap(perKey), masalah = new Map(), sibuk = new Map(), tambah = (k, m) => { if (!masalah.has(k)) masalah.set(k, []); if (!masalah.get(k).includes(m)) masalah.get(k).push(m); };
     entri.forEach(e => {
       const u = um.get(e.uid); if (!u) return;
-      const s = (ujian ? this.ujianSlots(e.pola || u.pola) : this.slots(e.pola || u.pola)).find(x => x.hari === e.hari && String(x.sesi) === String(e.sesi)); if (!s) return;
+      const s = ujian ? this.ujianSlot(e.pola || u.pola, e.hari, e.sesi) : this.slots(e.pola || u.pola).find(x => x.hari === e.hari && String(x.sesi) === String(e.sesi)); if (!s) return;
       u.dosen.forEach(ds => { const k = ds + '|' + s.hari; if (!sibuk.has(k)) sibuk.set(k, []); sibuk.get(k).push({ e, u, s }); });
       if (!ujian && (e.pola || u.pola) === polaSaatIni) { const ba = this.batasAlasan(u.prodi, u.kelas, u.pola, s.hari, s.sesi); if (ba) tambah(e.uid + '#' + e.hari + '|' + e.sesi, 'Di luar batasan jadwal: ' + ba); }
       if (!ujian && (e.pola || u.pola) === polaSaatIni && u.dosen.length) {

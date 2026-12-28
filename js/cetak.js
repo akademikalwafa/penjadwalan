@@ -372,7 +372,7 @@ const Doc = {
   /* (v1.12) bantu teks Arab: tanggal Masehi, jam, nama MK & dosen */
   BULAN_AR: ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'],
   tglAr(d) { return d ? this.angkaAr(d.getDate()) + ' ' + this.BULAN_AR[d.getMonth()] + ' ' + this.angkaAr(d.getFullYear()) : ''; },
-  hariTglAr(h, d) { return (this.HARI_AR[h] || h) + (d ? '، ' + this.tglAr(d) : ''); },
+  hariTglAr(h, d) { const x = Dom.hariUj(h); return (this.HARI_AR[x.base] || x.base) + (x.pekan > 1 && !d ? ' (الأسبوع ' + this.angkaAr(x.pekan) + ')' : '') + (d ? '، ' + this.tglAr(d) : ''); },
   jamAr(teks) { return this.angkaAr(String(teks || '').replace(/\./g, ':').replace('–', ' - ')); },
   mkAr(u) { return (u && u.kur && (u.kur.NamaArab || u.kur.NamaMK)) || ''; },
   dosenAr(id) { const d = DB.get('Dosen', 'ID', id); return d ? (d.NamaArab || d.Nama) : ''; },
@@ -458,9 +458,9 @@ const Doc = {
     const entri = opsi.entri || (ujian ? DB.rows('Ujian').filter(j => j.TA + ' ' + j.Semester === perKey && j.Jenis === opsi.jenis && j.Pola === pola) : Dom.jadwal(perKey, pola).filter(j => j.Posisi === 'GRID'));
     const peta = this.petaIsi(entri, um, u => u.rombel);
     const rombel = [...new Map(entri.map(j => um.get(j.RealisasiID)).filter(Boolean).map(u => [u.rombel, { key: u.rombel, prodi: u.prodi, angkatan: u.angkatan, kelas: u.kelas }])).values()].sort(Dom.rombelUrut);
-    const slots = ujian ? Dom.ujianSlots(pola) : Dom.slots(pola), hari = [...new Set(slots.map(s => s.hari))];
+    const slots = ujian ? Dom.ujianSlotsPlus(pola, entri.map(j => j.Hari)) : Dom.slots(pola), hari = [...new Set(slots.map(s => s.hari))];   /* (v1.14) + hari ujian tambahan yang terisi */
     const judul = ujian ? 'JADWAL ' + (opsi.jenis === 'UAS' ? 'UJIAN AKHIR SEMESTER (UAS)' : 'UJIAN TENGAH SEMESTER (UTS)') : 'JADWAL PERKULIAHAN';
-    const head = '<thead><tr><th rowspan="2" style="width:12%">PRODI · SMT · KELAS</th>' + hari.map(h => '<th colspan="' + slots.filter(s => s.hari === h).length + '">' + h.toUpperCase() + '</th>').join('') + '</tr><tr>' +
+    const head = '<thead><tr><th rowspan="2" style="width:12%">PRODI · SMT · KELAS</th>' + hari.map(h => '<th colspan="' + slots.filter(s => s.hari === h).length + '">' + esc(Dom.hariLabel(h).toUpperCase()) + '</th>').join('') + '</tr><tr>' +
       slots.map(s => '<th>S' + s.sesi + '<small>' + s.mulai + '–' + s.selesai + '</small></th>').join('') + '</tr></thead>';
     const baris = rb => '<tr><td class="rh">' + esc(rb.prodi) + ' · Smt ' + Dom.semMhs(rb.angkatan, perKey) + '<br>' + esc(rb.kelas) + '</td>' + slots.map(s => {
       const l = peta.get(rb.key + '#' + s.hari + '|' + s.sesi) || [];
@@ -819,7 +819,7 @@ const Doc = {
   /** f: {jenis, entri: [{uid, pola, hari, sesi, pengawas, gabung}], semua: [entri seluruh kelas], mulai: 'YYYY-MM-DD' (Senin pekan ujian)} */
   jadwalUjianKelas(rb, perKey, f, ctx) {
     const t = this.tata('UJIAN_KELAS', ctx), um = Dom.unitMap(perKey), kode = (ctx && ctx.kode) || Cetak.kode('UJK'), jenis = f.jenis === 'UAS' ? 'UAS' : 'UTS', smt = Dom.semMhs(rb.angkatan, perKey);
-    const urutH = (h) => { const i = this.HADIR_HARI.indexOf(h); return i < 0 ? 9 : i; };
+    const urutH = (h) => Dom.hariUrut(h);   /* (v1.14) termasuk hari tambahan pekan berikutnya */
     const baris = (f.entri || []).map(e => ({ e, u: um.get(e.uid) })).filter(x => x.u).sort((a, b) => urutH(a.e.hari) - urutH(b.e.hari) || num(a.e.sesi) - num(b.e.sesi) || String(a.u.kur.NamaMK).localeCompare(String(b.u.kur.NamaMK)));
     const ar = t.arab !== false && this.mahad(rb.kelas), tgl = (h) => t.tanggal !== false ? this.tglHari(f.mulai, h) : null;
     const jamS = (x) => Dom.jamSlot(x.e.pola || x.u.pola, x.e.hari, x.e.sesi, true) || ('Sesi ' + x.e.sesi);
@@ -830,7 +830,8 @@ const Doc = {
     const w = this.lebar(t, kol.map(k => k[0])), tinggi = t.penuh && baris.length ? ' style="height:' + (100 / baris.length).toFixed(3) + '%"' : '';
     const sel = (x, i) => {
       const awal = i === 0 || baris[i - 1].e.hari !== x.e.hari, span = awal ? baris.slice(i).findIndex((y, j) => j > 0 && y.e.hari !== x.e.hari) : 0, rs = awal ? (span < 0 ? baris.length - i : span) : 0, d = tgl(x.e.hari);
-      const hr = awal ? '<td class="hr" rowspan="' + rs + '">' + (ar ? esc(this.HARI_AR[x.e.hari] || x.e.hari) + (d ? '<small>' + esc(this.tglAr(d)) + '</small>' : '') : esc(String(x.e.hari).toUpperCase()) + (d ? '<small>' + esc(d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear()) + '</small>' : '')) + '</td>' : '';
+      const hu = Dom.hariUj(x.e.hari), pk = hu.pekan > 1 && !d;
+      const hr = awal ? '<td class="hr" rowspan="' + rs + '">' + (ar ? esc(this.HARI_AR[hu.base] || hu.base) + (pk ? '<small>' + esc('الأسبوع ' + this.angkaAr(hu.pekan)) + '</small>' : '') + (d ? '<small>' + esc(this.tglAr(d)) + '</small>' : '') : esc(hu.base.toUpperCase()) + (pk ? '<small>PEKAN ' + hu.pekan + '</small>' : '') + (d ? '<small>' + esc(d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear()) + '</small>' : '')) + '</td>' : '';
       const tm = teman(x);
       return '<tr' + tinggi + '><td class="c">' + (ar ? this.angkaAr(i + 1) : i + 1) + '</td>' + hr + '<td class="jm">' + esc(ar ? this.jamAr(jamS(x)) : jamS(x)) + '</td>' +
         '<td class="mkc">' + (ar ? '<span class="mk">' + esc(this.mkAr(x.u)) + '</span>' : '<span class="mk">' + esc(x.u.kur.NamaMK) + '</span>' + (x.u.kur.NamaArab ? '<span class="ar arab">' + esc(x.u.kur.NamaArab) + '</span>' : '') +
@@ -860,21 +861,23 @@ const Doc = {
   hariUjian(lb, t) {
     const base = lb.pola === 'Hybrid' ? Dom.hariPola('Hybrid') : this.HADIR_HARI.filter(h => h !== 'Sabtu' || t.sabtu !== false);
     const ada = new Set(lb.ujian.map(e => e.hari));
-    const hari = this.HADIR_HARI.filter(h => ada.has(h) || (t.hariKosong === true && base.includes(h)));
+    const hari = this.HADIR_HARI.filter(h => ada.has(h) || (t.hariKosong === true && base.includes(h)))
+      .concat([...ada].filter(h => !this.HADIR_HARI.includes(h)).sort((a, b) => Dom.hariUrut(a) - Dom.hariUrut(b)));   /* (v1.14) hari ujian tambahan (pekan berikutnya) */
     return hari.map(h => { const ex = lb.ujian.filter(e => e.hari === h).sort((a, b) => num(a.sesi) - num(b.sesi)); return { h, ex, n: Math.max(1, ex.length) }; });
   },
   /** (v1.10) Teks jam ujian satu kolom (selalu tampil); cadangan "Sesi n" bila jam belum diatur. */
   jamUjian(e) { return e ? (Dom.jamSlot(e.u.pola, e.hari, e.sesi, true) || 'Sesi ' + e.sesi) : ''; },
   /** (v1.10) Kolom INFO hanya untuk lembar kelas Hybrid dan bila opsi tata letaknya aktif. */
   infoUjian(lb, t) { return lb.pola === 'Hybrid' && t.info !== false; },
-  tglHari(mulai, h) { if (!mulai) return null; const s = this.senin(mulai); return new Date(s.getTime() + this.HADIR_HARI.indexOf(h) * 864e5); },
+  /** Tanggal hari ujian dari Senin pekan mulai; (v1.14) "Senin 2" = Senin pekan ke-2. */
+  tglHari(mulai, h) { if (!mulai) return null; const s = this.senin(mulai), x = Dom.hariUj(h); return new Date(s.getTime() + ((x.pekan - 1) * 7 + (URUT_HARI[x.base] || 1) - 1) * 864e5); },
   hadirUjian(lb, perKey, f, ctx) {
     const t = this.tata('HADIR_UJIAN', ctx), p = Dom.perObj(perKey), kode = (ctx && ctx.kode) || Cetak.kode('HDU'), jenis = f.jenis === 'UTS' ? 'UTS' : 'UAS';
     const namaUj = jenis === 'UAS' ? 'UJIAN AKHIR SEMESTER' : 'UJIAN TENGAH SEMESTER', hari = this.hariUjian(lb, t), nSel = hari.reduce((a, d) => a + d.n, 0), inf = this.infoUjian(lb, t);
     const w = this.lebar(t, inf ? ['no', 'nama', 'info', 'ujian', 'ket'] : ['no', 'nama', 'ujian', 'ket']);
     /* (v1.12) kelas Ma'had Aly: hari, tanggal, jam, nama MK & dosen berbahasa Arab */
     const ar = t.arab !== false && (lb.kelas || []).length > 0 && lb.kelas.every(k => this.mahad(k)), arA = ar ? ' class="arab" dir="rtl"' : '';
-    const lblHari = (h) => { const d = this.tglHari(f.mulai, h); return ar ? this.hariTglAr(h, d) : h.toUpperCase() + (d ? ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''); };
+    const lblHari = (h) => { const d = this.tglHari(f.mulai, h); return ar ? this.hariTglAr(h, d) : (d ? Dom.hariUj(h).base : Dom.hariLabel(h)).toUpperCase() + (d ? ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''); };
     const jamT = (e) => ar ? this.jamAr(this.jamUjian(e)) : this.jamUjian(e), mkT = (e) => ar ? this.mkAr(e.u) : e.u.kur.NamaMK, dsT = (e) => ar ? e.u.dosen.map(id => this.dosenAr(id)).filter(Boolean).join(' و ') : Dom.dosenTeks(e.u, ' / ');
     const per = (fn) => hari.map(d => Array.from({ length: d.n }, (_, i) => fn(d, d.ex[i], i)).join('')).join('');
     const col = '<colgroup><col style="width:' + w('no') + '"><col style="width:' + w('nama') + '">' + (inf ? '<col style="width:' + w('info') + '">' : '') + per(() => '<col style="width:' + w('ujian', nSel) + '">') + '<col style="width:' + w('ket') + '"></colgroup>';

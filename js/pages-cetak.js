@@ -830,7 +830,7 @@ defPage('cetak-hadir-ujian', {
         (list.map(l => { const L = l.mhs.filter(m => m.JK === 'L').length, P = l.mhs.filter(m => m.JK === 'P').length, ok = bisa(l);
           return '<tr' + (ok ? '' : ' style="opacity:.6"') + '><td><input type="checkbox" style="width:17px;height:17px;accent-color:var(--primary)" data-ch="pilih" data-v="' + attr(l.key) + '" ' + (ok && s.pilih[l.key] !== false ? 'checked' : '') + (ok ? '' : ' disabled') + '></td><td><b>' + dotProdi(l.prodi) + ' ' + esc(Dom.prodiNama(l.prodi)) + '</b></td><td>Angkatan ' + esc(l.angkatan) + ' · <b>Semester ' + l.smt + '</b></td>' +
             '<td>' + l.kelas.map(badgeKelas).join(' ') + (l.tampilKelas ? '<div class="t-sub">jadwal ujian berbeda → lembar terpisah</div>' : '') + '</td><td><b>' + l.mhs.length + '</b> <span class="faint">(L:' + L + ' · P:' + P + ')</span></td>' +
-            '<td>' + (ok ? '<b>' + l.ujian.length + '</b> MK <div class="t-sub">' + esc([...new Set(l.ujian.map(e => e.hari))].sort((a, b) => Doc.HADIR_HARI.indexOf(a) - Doc.HADIR_HARI.indexOf(b)).join(', ')) + '</div>' : '<span class="badge warn">Belum ada jadwal ' + jenis + '</span>') + '</td>' +
+            '<td>' + (ok ? '<b>' + l.ujian.length + '</b> MK <div class="t-sub">' + esc([...new Set(l.ujian.map(e => e.hari))].sort((a, b) => Dom.hariUrut(a) - Dom.hariUrut(b)).map(h => Dom.hariLabel(h, true)).join(', ')) + '</div>' : '<span class="badge warn">Belum ada jadwal ' + jenis + '</span>') + '</td>' +
             '<td class="right">' + (ok ? '<button class="btn btn-sm btn-soft" data-a="lihat" data-v="' + attr(l.key) + '">' + ic('eye', 'ic-sm') + 'Pratinjau &amp; Cetak</button>' : '') + '</td></tr>'; }).join('') ||
           '<tr><td colspan="7">' + kosong('Tidak ada mahasiswa aktif pada filter ini. Pilih jenis kelamin, angkatan, atau prodi lain.', 'users') + '</td></tr>') + '</tbody></table></div></div>';
   },
@@ -852,7 +852,7 @@ defPage('cetak-hadir-ujian', {
     await denganSibuk(btn, 'Menyusun…', async () => {
       const sheets = l.map(lb => {
         const hari = Doc.hariUjian(lb, t), nSel = hari.reduce((a, d) => a + d.n, 0), inf = Doc.infoUjian(lb, t), c0 = inf ? 3 : 2, lebar = c0 + nSel + 1;
-        const lbl = (h) => { const d = Doc.tglHari(f.mulai, h); return h.toUpperCase() + (d ? ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''); };
+        const lbl = (h) => { const d = Doc.tglHari(f.mulai, h); return (d ? Dom.hariUj(h).base : Dom.hariLabel(h)).toUpperCase() + (d ? ', ' + d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''); };
         const rows = [[Doc.kampus().toUpperCase()], ['PROGRAM STUDI ' + Dom.prodiNama(lb.prodi).toUpperCase()], ['DAFTAR HADIR ' + namaUj + ' ' + p.smt.toUpperCase()], ['TAHUN AKADEMIK ' + p.ta], [],
           ['PROGRAM STUDI : ' + Dom.prodiNama(lb.prodi).toUpperCase()], ['SEMESTER : ' + lb.smt]].concat(lb.tampilKelas ? [['KELAS : ' + lb.kelas.join(', ')]] : []);
         /* (v1.10) 3 baris kepala: hari+tanggal → jam ujian → mata kuliah + dosen; kolom INFO khusus Hybrid */
