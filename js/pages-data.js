@@ -1138,11 +1138,19 @@ defPage('kalender', {
     return '<div class="row" style="margin-bottom:10px"><h3 style="font-size:15.5px">' + ic('layers') + ' Tata Letak Kalender</h3><span class="muted" style="font-size:12.5px">Tersimpan bersama kalender periode ini (tekan Simpan).</span><span class="sp"></span><button class="btn btn-sm btn-ghost" data-a="tataReset">' + ic('refresh', 'ic-sm') + 'Kembalikan bawaan</button></div>' +
       '<div class="kt-grid"><div class="kt-sec"><div class="lbl">Tampilan</div><div class="seg">' + [['warna', 'Berwarna (baru)'], ['klasik', 'Klasik']].map(x => '<button data-a="tataTema" data-v="' + x[0] + '" class="' + (tt.tema === x[0] ? 'on' : '') + '">' + x[1] + '</button>').join('') + '</div>' +
         (tt.tema === 'warna' ? '<div class="kt-rg"><label>Porsi tinggi kalender</label>' + rng('porsi', 30, 78, tt.porsi, '%') + '</div><div class="kt-rg"><label>Huruf kalender</label>' + rng('fsKal', 70, 170, tt.fsKal, '%') + '</div><div class="kt-rg"><label>Huruf panel bawah</label>' + rng('fsPanel', 70, 160, tt.fsPanel, '%') + '</div>' +
-          '<label class="chk"><input type="checkbox" data-ch="tataCek" data-v="minggu" ' + (tt.minggu ? 'checked' : '') + '> Warnai hari Minggu</label><label class="chk"><input type="checkbox" data-ch="tataCek" data-v="legenda" ' + (tt.legenda ? 'checked' : '') + '> Tampilkan baris keterangan warna</label><label class="chk"><input type="checkbox" data-ch="tataProdi" ' + (s.teks.pentingProdi !== false ? 'checked' : '') + '> Daftar prodi di Informasi Penting</label>' : '<p class="muted" style="font-size:13px;margin-top:8px">Tampilan klasik memakai susunan lama (tanpa pengaturan porsi, panel, dan lajur).</p>') + '</div>' +
+          '<label class="chk"><input type="checkbox" data-ch="tataCek" data-v="minggu" ' + (tt.minggu ? 'checked' : '') + '> Warnai hari Minggu</label><label class="chk"><input type="checkbox" data-ch="tataCek" data-v="legenda" ' + (tt.legenda ? 'checked' : '') + '> Tampilkan baris keterangan warna</label><label class="chk"><input type="checkbox" data-ch="tataProdi" ' + (s.teks.pentingProdi !== false ? 'checked' : '') + '> Daftar prodi di Informasi Penting</label>' +
+          '<div class="kt-rg" style="display:block"><label>Info Semester</label><div id="kt-infosem">' + this.infoSemStatus() + '</div></div>' : '<p class="muted" style="font-size:13px;margin-top:8px">Tampilan klasik memakai susunan lama (tanpa pengaturan porsi, panel, dan lajur).</p>') +
+        '<label class="chk"><input type="checkbox" data-ch="tataCek" data-v="qr" ' + (tt.qr ? 'checked' : '') + '> QR verifikasi di kaki lembar</label></div>' +
         (tt.tema === 'warna' ? '<div class="kt-sec"><div class="lbl">Panel bawah — urutan (kiri → kanan) &amp; tampil</div>' + panel + '<div class="help">"Tumpuk" menaruh panel di bawah panel sebelumnya dalam satu kolom.</div></div>' +
           '<div class="kt-sec"><div class="lbl">Lajur kegiatan di kalender</div>' + (keg || '<span class="faint">Belum ada kegiatan.</span>') + '<div class="help"><b>Latar samar</b> (mis. perkuliahan) diwarnai tipis di belakang tanpa memakan baris, sehingga UTS/UAS menimpa di atasnya tanpa bergeser. Seret batang di lembar untuk menggeser tanggal.</div></div>' : '') + '</div>';
   },
   ubahTata(fn) { const s = this.st, tt = Doc.tataKal(s.teks); fn(tt); s.teks.tata = tt; this.tandai(); },
+  /** (v1.13) Status panel Info Semester: ringkasan otomatis atau isian manual (+ tombol kembalikan). */
+  infoSemStatus() {
+    return Array.isArray(this.st.teks.infoSem)
+      ? '<span class="badge orange sq">Diedit manual</span> <button class="btn btn-sm btn-ghost" data-a="infoOto">' + ic('refresh', 'ic-sm') + 'Kembalikan ringkasan otomatis</button>'
+      : '<span class="badge ok sq">Ringkasan otomatis</span> <span class="muted" style="font-size:12px">masa perkuliahan, pekan efektif, UTS/UAS, libur — klik teks di lembar untuk mengubah.</span>';
+  },
   ubahGaya(i, f, v) {
     const s = this.st, k = s.keg[i]; if (!k) return;
     const g = Object.assign({}, ((s.teks.gaya || {})[k.Nama]) || {}); if (v === '' || v === '0' || v === 0) delete g[f]; else g[f] = f === 'lajur' ? num(v, 0) : v;
@@ -1191,6 +1199,14 @@ defPage('kalender', {
     if (parts[0] === 'info') { t.info = t.info || []; t.info[+parts[1]] = t.info[+parts[1]] || {}; t.info[+parts[1]][parts[2]] = /^Teks (tautan|tombol) \(opsional\)$/.test(v) ? '' : v; }
     else if (parts[0] === 'catatan') { t.catatan = (t.catatan || []).slice(); if (v && v !== '+ Tambah poin…') t.catatan[+parts[1]] = v; else t.catatan.splice(+parts[1], 1); }
     else if (parts[0] === 'penting') { t.penting = (t.penting || []).slice(); if (v && v !== '+ Tambah poin…') t.penting[+parts[1]] = v; else t.penting.splice(+parts[1], 1); }
+    else if (parts[0] === 'infoSem') {
+      /* (v1.13) Info Semester: edit pertama menyalin ringkasan otomatis menjadi isian manual */
+      const l = Array.isArray(t.infoSem) ? t.infoSem.map(x => Object.assign({}, x)) : Doc.infoSemOtomatis(this.st.per, this.st.keg), i = +parts[1], f = parts[2] === 'v' ? 'v' : 'l';
+      if (!l[i]) l[i] = { l: '', v: '', w: '', ik: '' };
+      l[i][f] = v === '+ Tambah poin…' ? '' : v;
+      t.infoSem = l;   /* baris kosong dibiarkan (indeks tetap) — tidak dicetak */
+      const st = $('#kt-infosem', this.el); if (st) st.innerHTML = this.infoSemStatus();
+    }
     else t[k] = v;
     if (k === 'label') { const inp = $('[data-in="label"]', this.el); if (inp) inp.value = v; }
     this.tandai();
@@ -1201,6 +1217,7 @@ defPage('kalender', {
     tata() { this.st.tataBuka = !this.st.tataBuka; this.render(); },
     tataTema(b) { this.ubahTata(tt => { tt.tema = b.dataset.v; }); this.render(); },
     tataGeser(b) { this.ubahTata(tt => { const i = tt.panel.findIndex(q => q.id === b.dataset.v), j = i + num(b.dataset.d, 0); if (i < 0 || j < 0 || j >= tt.panel.length) return; const [q] = tt.panel.splice(i, 1); tt.panel.splice(j, 0, q); if (j === 0) q.tumpuk = false; }); this.segarTata(); },
+    infoOto() { delete this.st.teks.infoSem; this.tandai(); const st = $('#kt-infosem', this.el); if (st) st.innerHTML = this.infoSemStatus(); this.lembar(); },
     async tataReset() { if (!(await konfirmasi('Kembalikan tata letak kalender (tema, porsi, huruf, panel, lajur) ke bawaan?', { ok: 'Kembalikan' }))) return; delete this.st.teks.tata; delete this.st.teks.gaya; this.tandai(); this.render(); },
     async salin() {
       const s = this.st, p = Dom.perObj(s.per), y = parseInt(p.ta, 10), kandidat = [(y - 1) + '/' + y + ' ' + p.smt, p.smt === 'Genap' ? p.ta + ' Ganjil' : (y - 1) + '/' + y + ' Genap'];

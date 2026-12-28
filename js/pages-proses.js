@@ -844,7 +844,7 @@ defPage('ujian', {
       '<div class="card card-b"><b>' + ic('cap', 'ic-sm') + ' Pola Penempatan Reguler</b><p class="muted" style="margin-top:6px;font-size:13px">Program reguler (ES, HES, PAI) dan Ma\'had Aly diutamakan di Sesi 1 dan Sesi 2 pada hari kuliahnya. Sesi 3 hanya dipakai bila dosen hanya tersedia di sesi itu.</p></div>' +
       '<div class="card card-b"><b>' + ic('book', 'ic-sm') + ' Pola IAT &amp; Hybrid</b><p class="muted" style="margin-top:6px;font-size:13px">Ilmu Al Qur\'an &amp; Tafsir diplot pada waktu yang sama dengan jadwal kuliahnya. Kelas Hybrid mengikuti jadwal Hybrid (Jumat sore & Sabtu).</p></div>' +
       '<div class="card card-b"><b>' + ic('clock', 'ic-sm') + ' Standarisasi Bobot 2 SKS</b><p class="muted" style="margin-top:6px;font-size:13px">Mata kuliah 3–4 SKS yang di jadwal kuliah muncul di 2–3 hari dialokasikan satu slot ujian (2 SKS / 90 menit); kemunculan lain dihilangkan.</p></div></div>';
-    if (!this._seret) { this._seret = true; Seret.pasang(this.el, { item: (k) => this.w().map.get(k), bolehJatuh: (it, t) => !t.luar && (um.get(it.uid) || {}).rombel === t.rb, alasanTolak: () => 'Kartu hanya dapat dipindah di baris kelasnya sendiri.', jatuh: (it, t) => this.jatuh(it, t), menu: (it, x, y) => this.menu(it, x, y) }); }
+    if (!this._seret) { this._seret = true; Seret.pasang(this.el, { item: (k) => this.w().map.get(k), bolehJatuh: (it, t) => this.boleh(it, t), alasanTolak: (it, t) => this.alasan(it, t), jatuh: (it, t) => this.jatuh(it, t), menu: (it, x, y) => this.menu(it, x, y) }); }
     GridView.terap(this.el); GridView.pulih(this.el, gul, 'uj|' + s.jenis + '|' + s.pola);
     App.savebar(this);
   },
@@ -854,6 +854,14 @@ defPage('ujian', {
     const m = this.merah(per), hari = pola === 'Hybrid' ? Dom.hariPola('Hybrid') : Dom.hariReg();
     return '<div class="row gap-s uj-merah"><span class="lbl" title="Klik hari untuk menandai / melepas tanggal merah. Generate Ujian menghindari hari merah; kartu tetap bisa diseret ke sana (mis. ujian berupa tugas).">' + ic('cal', 'ic-sm') + ' TANGGAL MERAH:</span>' +
       hari.map(h => '<button class="chip' + (m.has(h) ? ' merah on' : '') + '" data-a="merahTgl" data-v="' + attr(h) + '">' + esc(h) + '</button>').join('') + '</div>';
+  },
+  /** (v1.13.1) Periksa baris tujuan memakai periode yang SEDANG dibuka. Sebelumnya peta unit ikut terkunci pada periode
+   *  saat halaman pertama dibuka, sehingga setelah beralih periode (mis. UAS Ganjil berjalan) semua kartu ditolak. */
+  boleh(it, t) { if (t.luar) return false; const u = Dom.unitMap(this.per()).get(it.uid); return !!u && u.rombel === t.rb; },
+  alasan(it, t) {
+    if (t.luar) return 'Kartu ujian tidak dapat dikeluarkan dari grid.';
+    const u = Dom.unitMap(this.per()).get(it.uid);
+    return u ? 'Kartu hanya dapat dipindah di baris kelasnya sendiri (' + u.prodi + ' · Smt ' + u.smt + ' · ' + u.kelas + ').' : 'Mata kuliah ini tidak ditemukan di periode ' + Dom.perLabel(this.per()) + '. Tekan Refresh lalu coba lagi.';
   },
   jatuh(it, t) {
     const [hari, sesi] = t.slot.split('|');

@@ -220,7 +220,13 @@ const Tata = {
     SURAT_TUGAS: { judul: 'Surat Tugas', kolom: [['no', 'No', 5], ['mk', 'Mata Kuliah', 31], ['sks', 'SKS', 6], ['smt', 'Smt', 6], ['prodi', 'Prodi', 19], ['program', 'Program', 14], ['jadwal', 'Jadwal', 19]],
       opsi: [['kop', 'Tampilkan kop surat', 'cek', true], ['jadwal', 'Tampilkan kolom jadwal', 'cek', true],
         /* (v1.12) lampiran ikut dalam PDF surat tugas (juga saat dikirim lewat Blast WA) */
-        ['lampJadwal', 'Lampirkan jadwal mengajar dosen', 'cek', true], ['lampKalender', 'Lampirkan kalender akademik', 'cek', true]] },
+        ['lampJadwal', 'Lampirkan jadwal mengajar dosen', 'cek', true], ['lampKalender', 'Lampirkan kalender akademik', 'cek', true],
+        /* (v1.13) isi surat: huruf, margin kiri-kanan, ukuran & posisi cap/tanda tangan, QR */
+        ['huruf', 'Ukuran huruf isi surat (Berdasarkan … s.d. tanda tangan)', 'angka', 11.5, 8, 16, 0.5, 'px'],
+        ['tepiKiri', 'Margin kiri isi surat (dari tepi kertas)', 'angka', 10, 10, 40, 1, 'mm'], ['tepiKanan', 'Margin kanan isi surat (dari tepi kertas)', 'angka', 10, 10, 40, 1, 'mm'],
+        ['stempel', 'Ukuran cap / stempel', 'angka', 26, 10, 60, 1, 'mm'], ['stempelX', 'Posisi cap (geser kiri − / kanan +)', 'angka', 0, -30, 40, 1, 'mm'],
+        ['ttd', 'Ukuran tanda tangan', 'angka', 22, 8, 50, 1, 'mm'], ['ttdX', 'Posisi tanda tangan (geser kiri − / kanan +)', 'angka', 0, -30, 40, 1, 'mm'],
+        ['qr', 'QR verifikasi', 'cek', false]] },
     PDDIKTI: { judul: 'Daftar MK PDDIKTI', kolom: [['no', 'No', 5], ['kode', 'Kode', 13], ['mk', 'Mata Kuliah', 36], ['sks', 'SKS PDDIKTI', 9], ['dosen', 'Dosen Pengampu', 37]],
       opsi: [['kop', 'Tampilkan kop surat', 'cek', true], ['baris', 'Tinggi baris', 'angka', 1.7, 1.2, 4, 0.05, '× huruf'], ['rekap', 'Halaman rekap SKS dosen', 'cek', true]] },
     NILAI_TAHFIDZ: { judul: 'Penilaian Tahfidz', kolom: [['no', 'No', 8], ['nama', 'Nama Mahasiswa', 38], ['nilai', 'Semua kolom nilai', 54]],
@@ -490,8 +496,15 @@ const Doc = {
     const aset = DB.raw.Aset || {};
     const kol = [['no', 'NO'], ['mk', 'MATA KULIAH'], ['sks', 'SKS'], ['smt', 'SMT'], ['prodi', 'PRODI'], ['program', 'PROGRAM']].concat(t.jadwal ? [['jadwal', 'JADWAL']] : []);
     const w = this.lebar(t, kol.map(k => k[0]));
-    const html = this.kop(t) +
+    /* (v1.13) isi surat (Berdasarkan … s.d. tanda tangan): ukuran huruf & margin kiri-kanan dapat diatur; cap & tanda tangan dalam mm */
+    const kopH = this.kop(t), mKop = /<i class="kop-hal" data-a="[\d.]+" data-b="[\d.]+" data-s="([\d.]+)"><\/i>/.exec(kopH), tepi0 = mKop && (DB.raw.Aset || {}).kophal ? num(mKop[1], 10) : 10;
+    const jepit = (v, lo, hi, d) => Math.max(lo, Math.min(hi, num(v, d)));
+    const hrf = jepit(t.huruf, 8, 16, 11.5), pL = Math.max(0, jepit(t.tepiKiri, 10, 40, 10) - tepi0), pR = Math.max(0, jepit(t.tepiKanan, 10, 40, 10) - tepi0);
+    const stpH = jepit(t.stempel, 10, 60, 26), sigH = jepit(t.ttd, 8, 50, 22), stpX = jepit(t.stempelX, -30, 40, 0), sigX = jepit(t.ttdX, -30, 40, 0);
+    const ruangH = Math.max(18, sigH + 4, stpH * 0.78);
+    const html = kopH +
       '<h1>SURAT TUGAS MENGAJAR</h1><div class="no">Nomor: ' + esc(st ? st.Nomor : '(diterbitkan otomatis saat dicetak)') + '</div>' +
+      '<div class="st-isi" style="font-size:' + (hrf / 11.5).toFixed(4) + 'em;padding:0 ' + pR + 'mm 0 ' + pL + 'mm">' +
       '<p>' + esc(ganti(Dom.set('ST_PEMBUKA'))) + '</p>' +
       '<table class="idt"><tr><td>Nama Dosen</td><td>:</td><td><b>' + esc(d.Nama || '') + '</b></td></tr><tr><td>NIDN</td><td>:</td><td>' + esc(d.NIDN || '-') + '</td></tr></table>' +
       '<p style="margin-bottom:.4em">Untuk mengampu mata kuliah pada Semester ' + esc(p.smt) + ' Tahun Akademik ' + esc(p.ta) + ' sebagai berikut:</p>' +
@@ -501,10 +514,11 @@ const Doc = {
       '<tr class="tot"><td colspan="2" style="text-align:right">TOTAL BEBAN MENGAJAR</td><td class="c">' + totalSks + '</td><td colspan="' + (kol.length - 3) + '">' + mk.length + ' mata kuliah</td></tr></tbody></table>' +
       (ketentuan.length ? '<div style="margin-top:.9em"><b>Ketentuan:</b><ol>' + ketentuan.map(k => '<li>' + esc(ganti(k)) + '</li>').join('') + '</ol></div>' : '') +
       '<p style="margin-top:.7em">Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh amanah dan tanggung jawab.</p>' +
-      '<div class="ttd">' + this.vbox(kode, st ? 'Surat tugas sah & terdaftar' : 'Kode terbit saat dicetak') +
+      '<div class="ttd">' + (t.qr === true ? this.vbox(kode, st ? 'Surat tugas sah & terdaftar' : 'Kode terbit saat dicetak') : '<div class="vkosong"></div>') +
       '<div class="kanan">' + esc(Dom.set('ST_TEMPAT', 'Bogor')) + ', ' + esc(fmtTgl(tanggal)) + '<br>' + esc(Dom.set('ST_JABATAN', 'Ketua')) +
-      '<div class="ruang">' + (aset.stempel ? '<img class="stp" src="' + aset.stempel + '" alt="">' : '') + (aset.ttd ? '<img class="sig" src="' + aset.ttd + '" alt="">' : '') + '</div>' +
-      '<div class="nm">' + esc(Dom.set('ST_PENANDATANGAN', '……………………………')) + '</div>' + (Dom.set('ST_NIDN_TTD') ? '<div>NIDN. ' + esc(Dom.set('ST_NIDN_TTD')) + '</div>' : '') + '</div></div>';
+      '<div class="ruang" style="height:' + ruangH.toFixed(1) + 'mm">' + (aset.stempel ? '<img class="stp" src="' + aset.stempel + '" alt="" style="height:' + stpH + 'mm;top:' + ((ruangH - stpH) / 2).toFixed(1) + 'mm;left:calc(' + stpX + 'mm - 1.2em)">' : '') +
+        (aset.ttd ? '<img class="sig" src="' + aset.ttd + '" alt="" style="height:' + sigH + 'mm;top:' + ((ruangH - sigH) / 2 + 1).toFixed(1) + 'mm;left:calc(' + sigX + 'mm + 2.4em)">' : '') + '</div>' +
+      '<div class="nm">' + esc(Dom.set('ST_PENANDATANGAN', '……………………………')) + '</div>' + (Dom.set('ST_NIDN_TTD') ? '<div>NIDN. ' + esc(Dom.set('ST_NIDN_TTD')) + '</div>' : '') + '</div></div></div>';
     /* (v1.12) lampiran: jadwal mengajar dosen & kalender akademik (halaman berikutnya dalam PDF yang sama) */
     const lamp = [];
     if (t.lampJadwal !== false) { try { lamp.push(...this.jadwalDosen(dosenId, perKey, { orient: 'auto', kode: kode }).halaman); } catch (e) { console.warn('lampiran jadwal', e); } }
@@ -906,12 +920,13 @@ const Doc = {
       pentingProdi: true };
   },
   /* ---------- (v1.6) Kalender berwarna: tata letak, latar samar, lajur, panel ---------- */
-  KAL_PANEL: { rangkaian: 'Rangkaian Kegiatan', timeline: 'Info Semester (garis waktu)', penting: 'Informasi Penting', catatan: 'Catatan', layanan: 'Info Layanan & Biaya' },
-  tataKalBawaan() { return { tema: 'warna', porsi: 44, fsKal: 115, fsPanel: 100, minggu: true, legenda: false, panel: [{ id: 'rangkaian', on: true }, { id: 'timeline', on: true }, { id: 'penting', on: true }, { id: 'catatan', on: true, tumpuk: true }, { id: 'layanan', on: false }] }; },
+  KAL_PANEL: { rangkaian: 'Rangkaian Kegiatan', timeline: 'Info Semester (ringkasan)', penting: 'Informasi Penting', catatan: 'Catatan', layanan: 'Info Layanan & Biaya' },
+  tataKalBawaan() { return { tema: 'warna', porsi: 44, fsKal: 115, fsPanel: 100, minggu: true, legenda: false, qr: false, panel: [{ id: 'rangkaian', on: true }, { id: 'timeline', on: true }, { id: 'penting', on: true }, { id: 'catatan', on: true, tumpuk: true }, { id: 'layanan', on: false }] }; },
   /** Tata letak tersimpan (teks.tata) digabung bawaan & dibatasi nilainya. */
   tataKal(t) {
     const b = this.tataKalBawaan(), x = Object.assign({}, b, (t && t.tata) || {}), jepit = (v, lo, hi, d) => { v = num(v, d); return Math.max(lo, Math.min(hi, v)); };
     x.tema = x.tema === 'klasik' ? 'klasik' : 'warna';
+    x.qr = x.qr === true;   /* (v1.13) QR verifikasi kalender: bawaan disembunyikan */
     x.porsi = jepit(x.porsi, 30, 78, b.porsi); x.fsKal = jepit(x.fsKal, 70, 170, b.fsKal); x.fsPanel = jepit(x.fsPanel, 70, 160, b.fsPanel);
     const ada = new Set(), pn = [];
     (Array.isArray(x.panel) ? x.panel : []).forEach(q => { if (q && this.KAL_PANEL[q.id] && !ada.has(q.id)) { ada.add(q.id); pn.push({ id: q.id, on: q.on !== false, tumpuk: !!q.tumpuk }); } });
@@ -931,6 +946,37 @@ const Doc = {
     const B = opsi === 'pendek' ? BLN3 : BULAN;
     if (k.Mulai === (k.Selesai || k.Mulai)) return a.getDate() + ' ' + B[a.getMonth()] + ' ' + a.getFullYear();
     return a.getDate() + (a.getMonth() !== b.getMonth() || a.getFullYear() !== b.getFullYear() ? ' ' + B[a.getMonth()] + (a.getFullYear() !== b.getFullYear() ? ' ' + a.getFullYear() : '') : '') + ' – ' + b.getDate() + ' ' + B[b.getMonth()] + ' ' + b.getFullYear();
+  },
+  /** (v1.13) Poin Info Semester: isian manual (teks.infoSem) bila ada, selain itu ringkasan otomatis. */
+  infoSemItems(perKey, keg, t) {
+    const l = t && Array.isArray(t.infoSem) ? t.infoSem.map(x => ({ l: String((x && x.l) || ''), v: String((x && x.v) || ''), w: (x && x.w) || '', ik: (x && x.ik) || '' })) : this.infoSemOtomatis(perKey, keg);
+    return l.map((x, i) => Object.assign(x, { i })).filter(x => x.l.trim() || x.v.trim());
+  },
+  /** Ringkasan semester dari daftar kegiatan: KRS, masa perkuliahan + pekan efektif, UTS/UAS (tiap kegiatan), libur, input nilai. */
+  infoSemOtomatis(perKey, keg) {
+    const list = (keg || []).filter(k => k && k.Mulai && k.Nama).slice().sort(by('Mulai'));
+    const hari = (k) => { const a = tgl(k.Mulai), b = tgl(k.Selesai || k.Mulai); return a && b ? Math.round((b - a) / 864e5) + 1 : 1; };
+    const judul = (x) => String(x).toLowerCase().replace(/(^|[\s(\/-])([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(/\b(Uts|Uas|Krs|Khs|Ta)\b/g, w => w.toUpperCase());
+    const kuliah = list.filter(k => /kuliah/i.test(k.Nama) && hari(k) >= 28).sort((a, b) => hari(b) - hari(a))[0];
+    const libur = list.filter(k => /libur/i.test(k.Nama)), out = [];
+    list.forEach(k => {
+      const it = { m: k.Mulai, w: k.Warna || '', ik: k.Ikon || '' };
+      if (k === kuliah) {
+        out.push(Object.assign({}, it, { l: 'Masa Perkuliahan', v: this.rentangKal(k), ik: k.Ikon || 'cap' }));
+        /* pekan efektif: pekan (Senin–Sabtu) dalam masa perkuliahan yang tidak tertutup libur ≥ 4 hari */
+        const a = tgl(k.Mulai), b = tgl(k.Selesai || k.Mulai), s0 = this.senin(k.Mulai); let n = 0;
+        for (let w = new Date(s0); w <= b; w = new Date(w.getTime() + 7 * 864e5)) {
+          let kerja = 0, lb = 0;
+          for (let d = 0; d < 6; d++) { const x = new Date(w.getTime() + d * 864e5); if (x < a || x > b) continue; kerja++; const iso = isoTgl(x); if (libur.some(l => iso >= l.Mulai && iso <= (l.Selesai || l.Mulai))) lb++; }
+          if (kerja >= 3 && kerja - lb >= 3) n++;
+        }
+        out.push(Object.assign({}, it, { l: 'Pekan Efektif', v: '± ' + n + ' pekan perkuliahan' + (libur.length ? ' (di luar libur)' : ''), ik: 'clock' }));
+      } else if (/\bKRS\b|rencana studi/i.test(k.Nama)) out.push(Object.assign({}, it, { l: 'Pengisian KRS', v: this.rentangKal(k) }));
+      else if (/\bUTS\b|\bUAS\b|tengah semester|akhir semester|ujian/i.test(k.Nama)) out.push(Object.assign({}, it, { l: judul(k.Nama), v: this.rentangKal(k) }));
+      else if (/libur/i.test(k.Nama)) out.push(Object.assign({}, it, { l: judul(k.Nama), v: this.rentangKal(k) + ' (' + hari(k) + ' hari)' }));
+      else if (/nilai|\bKHS\b/i.test(k.Nama)) out.push(Object.assign({}, it, { l: judul(k.Nama), v: this.rentangKal(k) }));
+    });
+    return out.map(x => ({ l: x.l, v: x.v, w: x.w, ik: x.ik }));
   },
   /** (v1.12) Kalender akademik tersimpan untuk satu periode (untuk lampiran surat tugas); null bila belum ada kegiatan. */
   kalenderPeriode(perKey, kode) {
@@ -986,8 +1032,12 @@ const Doc = {
       rangkaian: () => '<div class="k2pn"><div class="k2ph">' + ikon('cal') + 'RANGKAIAN KEGIATAN</div><div class="k2pb k2rk-l">' + (rangkaian.map(k => { const c = k.Warna || '#1E3A8A';
         return '<div class="k2rk" data-ki="' + k._i + '" style="background:' + pastel(c, .85) + ';border-color:' + pastel(c, .55) + '"><span class="ik" style="color:' + this.campurWarna(c, 'hitam', .25) + '">' + ikon(k.Ikon) + '</span><div><b>' + esc(String(k.Nama).toUpperCase()) + '</b><span class="tg">' + esc(this.rentangKal(k)) + '</span>' +
           (k.SubKegiatan ? '<ul>' + String(k.SubKegiatan).split('\n').filter(Boolean).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div></div>'; }).join('') || '<span class="faint">Belum ada kegiatan.</span>') + '</div></div>',
-      timeline: () => '<div class="k2pn"><div class="k2ph">' + ikon('clock') + ce('judulInfo', t.judulInfo) + '</div><div class="k2pb"><div class="k2tl">' + (rangkaian.map(k => { const c = k.Warna || '#1E3A8A';
-        return '<div class="k2ti" data-ki="' + k._i + '"><span class="dt" style="background:' + this.campurWarna(c, 'hitam', .08) + '">' + ikon(k.Ikon, 'color:#fff') + '</span><div><b style="color:' + gelap(c) + '">' + esc(String(k.Nama).toUpperCase()) + '</b><span class="tg">' + esc(this.rentangKal(k)) + '</span></div></div>'; }).join('') || '<span class="faint">Belum ada kegiatan.</span>') + '</div></div></div>',
+      /* (v1.13) Info Semester = ringkasan semester (otomatis dari kegiatan, dapat diedit) — tidak lagi mengulang Rangkaian Kegiatan */
+      timeline: () => { const inf = this.infoSemItems(perKey, keg, t);
+        return '<div class="k2pn"><div class="k2ph">' + ikon('clock') + ce('judulInfo', t.judulInfo) + '</div><div class="k2pb"><div class="k2tl k2is">' + inf.map((x, i) => { const c = x.w || '#1E3A8A';
+          return '<div class="k2ti"><span class="dt" style="background:' + this.campurWarna(c, 'hitam', .08) + '">' + ikon(x.ik || 'info', 'color:#fff') + '</span><div>' + ce('infoSem.' + x.i + '.l', x.l, 'b', '').replace('<b', '<b style="color:' + gelap(c) + '"') + ce('infoSem.' + x.i + '.v', x.v, 'span', 'tg') + '</div></div>'; }).join('') +
+          (ed ? '<div class="k2ti faint"><span class="dt" style="background:#CBD5E1">' + ikon('plus', 'color:#fff') + '</span><div><b contenteditable="true" data-k="infoSem.' + (Array.isArray(t.infoSem) ? t.infoSem.length : inf.length) + '.l">+ Tambah poin…</b></div></div>' : '') +
+          (!inf.length && !ed ? '<span class="faint">Belum ada kegiatan.</span>' : '') + '</div></div></div>'; },
       penting: () => '<div class="k2pn"><div class="k2ph">' + ikon('info') + 'INFORMASI PENTING</div><div class="k2pb k2pt"><div class="toaw">' + toa + '</div><ul class="k2ck">' + (t.penting || []).map((x, i) => '<li>' + centang + '<div>' + ce('penting.' + i, x) +
           (i === 0 && t.pentingProdi !== false ? '<ul class="pr">' + prodiL.map(q => '<li>' + esc((q.Jenjang || 'S1') + ' ' + q.Nama) + '</li>').join('') + '</ul>' : '') + '</div></li>').join('') +
         (ed ? '<li class="faint">' + centang + '<div><span contenteditable="true" data-k="penting.' + (t.penting || []).length + '">+ Tambah poin…</span></div></li>' : '') + '</ul></div></div>',
@@ -1007,7 +1057,7 @@ const Doc = {
       '<div class="k2sec"><span>' + ikon('grid') + 'GAMBARAN KEGIATAN</span></div>' +
       '<div class="k2gk" style="height:' + tt.porsi + '%;min-height:' + (minRows + 2.4).toFixed(2) + 'em;font-size:' + (tt.fsKal / 100).toFixed(2) + 'em">' + hd + '<div class="k2rows">' + baris + '</div></div>' + ket +
       '<div class="k2pan" style="grid-template-columns:repeat(' + Math.max(1, kolom.length) + ',minmax(0,1fr));font-size:' + (tt.fsPanel / 100).toFixed(2) + 'em">' + kolom.map(c => '<div class="k2col">' + c.join('') + '</div>').join('') + '</div>' +
-      '<div class="k2f"><div>' + this.vbox(kode, 'Kalender resmi ' + this.kampus()) + '</div><div class="m"><span class="ar arab">' + ce('mottoArab', t.mottoArab) + '</span><b>' + ce('motto', t.motto) + '</b></div><div class="k">' + esc(this.kampus()) + '<br>' + esc(this.alamat()) + '</div></div>';
+      '<div class="k2f"><div>' + (tt.qr ? this.vbox(kode, 'Kalender resmi ' + this.kampus()) : '') + '</div><div class="m"><span class="ar arab">' + ce('mottoArab', t.mottoArab) + '</span><b>' + ce('motto', t.motto) + '</b></div><div class="k">' + esc(this.kampus()) + '<br>' + esc(this.alamat()) + '</div></div>';
     return { judul: 'Kalender Akademik ' + p.smt + ' ' + p.ta, nama: 'Kalender Akademik ' + p.smt + ' ' + p.ta.replace('/', '-'), html, halaman: [Cetak.halaman(html, true, 'kl2', { fs: 13, min: 6 })],
       dok: { kode, jenis: 'KALENDER', judul: 'Kalender Akademik ' + p.smt + ' ' + p.ta, ringkasan: { semester: p.smt, jumlah: list.length + ' kegiatan' } } };
   },
@@ -1046,7 +1096,7 @@ const Doc = {
         (k.SubKegiatan ? '<ul>' + String(k.SubKegiatan).split('\n').filter(Boolean).map(s => '<li>' + esc(s) + '</li>').join('') + '</ul>' : '') + '</div></div>').join('') || '<span class="faint">Belum ada kegiatan.</span>') + '</div>' +
       '<div class="pn"><h4>' + ikon('info') + 'INFO KEGIATAN</h4>' + info + '<h4 style="margin-top:.5em">' + ikon('wallet') + 'INFORMASI BIAYA</h4>' + ce('biaya', t.biaya, 'div', 'cp') + '</div>' +
       '<div class="pn"><h4>' + ikon('alertc') + 'CATATAN PENTING</h4><ul class="cpl">' + (t.catatan || []).map((c, i) => ce('catatan.' + i, c, 'li')).join('') + (ed ? '<li class="faint" contenteditable="true" data-k="catatan.' + (t.catatan || []).length + '">+ Tambah poin…</li>' : '') + '</ul></div></div>' +
-      '<div class="kf"><div>' + this.vbox(kode, 'Kalender resmi ' + this.kampus()) + '</div><div class="m"><span class="ar arab">' + ce('mottoArab', t.mottoArab) + '</span><b>' + ce('motto', t.motto) + '</b></div><div class="k">' + esc(this.kampus()) + '<br>' + esc(this.alamat()) + '</div></div>';
+      '<div class="kf"><div>' + (this.tataKal(t).qr ? this.vbox(kode, 'Kalender resmi ' + this.kampus()) : '') + '</div><div class="m"><span class="ar arab">' + ce('mottoArab', t.mottoArab) + '</span><b>' + ce('motto', t.motto) + '</b></div><div class="k">' + esc(this.kampus()) + '<br>' + esc(this.alamat()) + '</div></div>';
     return { judul: 'Kalender Akademik ' + p.smt + ' ' + p.ta, nama: 'Kalender Akademik ' + p.smt + ' ' + p.ta.replace('/', '-'), html, halaman: [Cetak.halaman(html, true, 'kl', { fs: 11, min: 6 })],
       dok: { kode, jenis: 'KALENDER', judul: 'Kalender Akademik ' + p.smt + ' ' + p.ta, ringkasan: { semester: p.smt, jumlah: list.length + ' kegiatan' } } };
   }

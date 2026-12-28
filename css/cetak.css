@@ -517,3 +517,9 @@
 .jd.ma.ujk .ar-t td.ds { font-size: .9em; line-height: 1.35; }
 .jd.ma.ujk .ar-t td.ds bdi { font-family: Inter, Arial, sans-serif; font-size: .9em; }
 .jd.ma.ujk .ar-t .kosongp { color: #C4C4C4; }
+/* v1.13 · surat tugas: isi surat berhuruf & bermargin sendiri, cap/tanda tangan berukuran mm */
+.st .st-isi { flex: 1 0 auto; display: flex; flex-direction: column; }
+.st .st-isi > * { flex: none; }
+.st .st-isi > .ttd { margin-top: auto; }
+.st .ttd .vkosong { width: 1px; }
+.st .ttd .ruang img.stp, .st .ttd .ruang img.sig { max-width: none; object-fit: contain; }
