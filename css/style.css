@@ -819,6 +819,8 @@ body.ada-sb #main { padding-bottom: 110px; }
 .sgc .uj-pgw { color: var(--ok, #15803d); font-weight: 600; display: flex; align-items: center; gap: 3px; min-width: 0; }
 .sgc .uj-pgw span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sgc .uj-pgw .ic { width: 11px; height: 11px; flex: none; }
+/* (v1.16) pengawas mewakili penguji: tidak dihitung bentrok penguji */
+.sgc .uj-pgw .uj-wk { flex: none; font-style: normal; font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; padding: 0 4px; border-radius: 6px; background: rgba(21, 128, 61, .14); color: var(--ok, #15803d); line-height: 14px; }
 .sgc .flag.uj-gb { background: color-mix(in srgb, var(--accent, #f59e0b) 22%, transparent); color: var(--accent-h, #b45309); }
 
 /* v1.14 · Generate Ujian: filter, sorot dosen (penguji/pengawas), hari tambahan */

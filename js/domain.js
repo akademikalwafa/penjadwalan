@@ -214,7 +214,10 @@ const Dom = {
       const u = um.get(e.uid); if (!u) return;
       if (ujian && e.sifat === 'TUGAS') return;   /* (v1.15) ujian berupa tugas tidak menempati penguji pada slot itu */
       const s = ujian ? this.ujianSlot(e.pola || u.pola, e.hari, e.sesi) : this.slots(e.pola || u.pola).find(x => x.hari === e.hari && String(x.sesi) === String(e.sesi)); if (!s) return;
-      u.dosen.forEach(ds => { const k = ds + '|' + s.hari; if (!sibuk.has(k)) sibuk.set(k, []); sibuk.get(k).push({ e, u, s }); });
+      const isi = (ds, peran) => { const k = ds + '|' + s.hari; if (!sibuk.has(k)) sibuk.set(k, []); sibuk.get(k).push({ e, u, s, ds, peran }); };
+      (ujian ? this.pengujiHadir(e, u) : u.dosen).forEach(ds => isi(ds));
+      /* (v1.16) pengawas dari daftar dosen ikut menempati slot (dicek terhadap ujian yang ia uji sendiri) */
+      if (ujian && e.pengawas && !u.dosen.includes(e.pengawas) && DB.get('Dosen', 'ID', e.pengawas)) isi(e.pengawas, 'awas');
       if (!ujian && (e.pola || u.pola) === polaSaatIni) { const ba = this.batasAlasan(u.prodi, u.kelas, u.pola, s.hari, s.sesi); if (ba) tambah(e.uid + '#' + e.hari + '|' + e.sesi, 'Di luar batasan jadwal: ' + ba); }
       if (!ujian && (e.pola || u.pola) === polaSaatIni && u.dosen.length) {
         const d = DB.get('Dosen', 'ID', u.dosen[0]);
@@ -232,14 +235,24 @@ const Dom = {
         if (a.u.gabung && a.u.gabung === b.u.gabung) continue;
         if (a.e.gabung && a.e.gabung === b.e.gabung) continue;   /* (v1.12) gabung khusus ujian */
         if (a.u.tahfidz && b.u.tahfidz) continue;
+        if (a.peran === 'awas' && b.peran === 'awas') continue;   /* (v1.16) pengawas ganda dicek terpisah di Generate Ujian */
         bentrok++;
-        const nm = this.namaPendek(this.dosenNama(a.u.dosen.find(x => b.u.dosen.includes(x))));
-        tambah(a.e.uid + '#' + a.e.hari + '|' + a.e.sesi, 'Bentrok: ' + nm + ' juga mengajar ' + b.u.kur.NamaMK + ' (' + b.u.kelas + ')');
-        tambah(b.e.uid + '#' + b.e.hari + '|' + b.e.sesi, 'Bentrok: ' + nm + ' juga mengajar ' + a.u.kur.NamaMK + ' (' + a.u.kelas + ')');
+        const nm = this.namaPendek(this.dosenNama(ujian ? a.ds : a.u.dosen.find(x => b.u.dosen.includes(x))));
+        tambah(a.e.uid + '#' + a.e.hari + '|' + a.e.sesi, 'Bentrok: ' + nm + (b.peran === 'awas' ? ' juga mengawasi ' : ' juga mengajar ') + b.u.kur.NamaMK + ' (' + b.u.kelas + ')');
+        tambah(b.e.uid + '#' + b.e.hari + '|' + b.e.sesi, 'Bentrok: ' + nm + (a.peran === 'awas' ? ' juga mengawasi ' : ' juga mengajar ') + a.u.kur.NamaMK + ' (' + a.u.kelas + ')');
       }
     });
     return { masalah, bentrok };
   },
+  /** (v1.16) Penguji yang hadir di ruang ujian: tanpa pengawas → semua pengampu; pengawas = salah satu pengampu → dia saja;
+   *  pengawas orang lain → tidak ada (penguji diwakili pengawas, tidak dihitung bentrok). Ujian Tugas → tidak ada. */
+  pengujiHadir(e, u) {
+    if (String(e.sifat || '').toUpperCase() === 'TUGAS') return [];
+    if (!e.pengawas) return u.dosen;
+    return u.dosen.filter(d => d === e.pengawas);
+  },
+  /** (v1.16) true bila semua penguji MK ini diwakili pengawas lain. */
+  diwakili(e, u) { return !!(e.pengawas && u && u.dosen.length && !u.dosen.includes(e.pengawas)); },
   namaPendek(n) { return String(n || '').replace(/,.*$/, '').trim(); },
   /** (v1.12) Pengawas ujian: ID dosen → nama, selain itu teks yang ditulis manual. */
   pengawasNama(v) { return v ? (this.dosenNama(v) || String(v)) : ''; },
