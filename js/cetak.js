@@ -836,7 +836,7 @@ const Doc = {
     const pengawas = (v) => !v ? '' : ar ? this.pengawasAr(v) : (Dom.dosenNama(v) || v);
     const teman = (x) => { if (!x.e.gabung) return []; return (f.semua || []).filter(y => y.gabung === x.e.gabung && y.uid !== x.e.uid).map(y => um.get(y.uid)).filter(Boolean); };
     const kol = [['no', ar ? 'م' : 'NO'], ['hari', ar ? (t.tanggal !== false ? 'اليوم والتاريخ' : 'اليوم') : (t.tanggal !== false ? 'HARI, TANGGAL' : 'HARI')], ['jam', ar ? 'الوقت' : 'WAKTU'], ['mk', ar ? 'المادة' : 'MATA KULIAH']]
-      .concat(t.penguji !== false ? [['penguji', ar ? 'الممتحن' : 'DOSEN PENGUJI']] : []).concat(t.pengawas !== false ? [['pengawas', ar ? 'المراقب' : 'PENGAWAS']] : []);
+      .concat(t.penguji !== false ? [['penguji', ar ? (t.pengawas !== false ? 'الممتحن' : 'المراقب') : 'DOSEN PENGUJI']] : [])   /* (v1.18.1) Ma'had Aly: satu kolom dosen → المراقب */.concat(t.pengawas !== false ? [['pengawas', ar ? 'المراقب' : 'PENGAWAS']] : []);
     const w = this.lebar(t, kol.map(k => k[0])), tinggi = t.penuh && baris.length ? ' style="height:' + (100 / baris.length).toFixed(3) + '%"' : '';
     const sel = (x, i) => {
       const awal = i === 0 || baris[i - 1].e.hari !== x.e.hari, span = awal ? baris.slice(i).findIndex((y, j) => j > 0 && y.e.hari !== x.e.hari) : 0, rs = awal ? (span < 0 ? baris.length - i : span) : 0, d = tgl(x.e.hari);
