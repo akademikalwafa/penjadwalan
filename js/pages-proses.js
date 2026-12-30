@@ -803,7 +803,7 @@ defPage('jadwal', {
       const entri = [...w.map.values()].filter(x => x.posisi === 'GRID').map(x => ({ RealisasiID: x.uid, Hari: x.hari, Sesi: x.sesi }));
       if (!entri.length) return toast('Grid masih kosong. Jalankan Generate Jadwal terlebih dahulu.', 'warn');
       Cetak.buka({ judul: 'Pratinjau — Jadwal ' + Dom.polaLabel(pola), sub: Dom.perLabel(per) + (w.kotor ? ' · draf belum disimpan' : ''), periode: per, folder: 'Jadwal', prefix: 'JDW', jenis: 'JADWAL_SELURUH',
-        namaFile: 'Seluruh Jadwal ' + Dom.polaLabel(pola) + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false,
+        namaFile: 'Seluruh Jadwal ' + Dom.polaLabel(pola) + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false, tata: 'JADWAL', tataMenu: 'seluruh',   /* (v1.18) panel Tata Letak */
         buat: (ctx) => [Doc.jadwalSeluruh(pola, per, ctx, { entri })], dok: { judul: 'Seluruh Jadwal ' + pola + ' ' + Dom.perLabel(per), ringkasan: { pola } } });
     }
   },
@@ -1149,15 +1149,30 @@ defPage('ujian', {
     simpan(b) { this.simpan(b); },
     async excel() {
       const per = this.per(), um = Dom.unitMap(per), items = [...this.siapkan().map.values()];
-      const rows = [['Jenis', 'Pola', 'Hari', 'Sesi', 'Jam', 'Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'Penguji', 'Pengawas', 'Gabung Ujian', 'Sifat Ujian', 'Catatan Sifat', 'Catatan']];
-      items.sort((a, b) => Dom.hariUrut(a.hari) - Dom.hariUrut(b.hari) || a.sesi - b.sesi).forEach(x => { const u = um.get(x.uid); if (!u) return; rows.push([this.st.jenis, x.pola, Dom.hariLabel(x.hari), x.sesi, Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), Dom.pengawasNama(x.pengawas), this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + ' Smt ' + uy.smt + ' ' + uy.kelas : ''; }).join(', '), Dom.sifatLabel(x.sifat || ''), x.sifatKet || '', x.catatan || '']); });
-      await Excel.tulis('Jadwal ' + this.st.jenis + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: this.st.jenis, rows, lebar: [6, 9, 9, 5, 13, 24, 16, 5, 10, 36, 32, 26, 28, 12, 30, 30] }]);
+      if (!items.length) return toast('Belum ada jadwal ' + this.st.jenis + '. Jalankan Generate Ujian.', 'warn');
+      /* (v1.18) tanggal dari pekan ujian (Senin) — terisi otomatis dari Kalender / Cetak Kehadiran Ujian, dapat diubah */
+      const pu = Pages['cetak-hadir-ujian'], mulai0 = pu && pu.mulai ? pu.mulai(per, this.st.jenis) : '';
+      const mulaiIn = await new Promise(res => { let hasil = null;
+        Modal.buka({ title: 'Simpan Excel Jadwal ' + this.st.jenis, sub: Dom.perLabel(per), icon: 'sheet', size: 'sm',
+          body: '<div class="field"><label>Pekan ujian mulai (Senin)</label><input type="date" class="input" id="xu-mulai" value="' + attr(mulai0) + '"><span class="help">Untuk kolom <b>Tanggal</b>. Hari tambahan pekan 2 dst. dihitung otomatis. Kosongkan bila tanpa tanggal.</span></div>',
+          foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" data-a="ok">' + ic('download') + 'Unduh Excel</button>',
+          acts: { ok: (b, e, m) => { hasil = $('#xu-mulai', m.el).value || ''; m.close(); } }, onClose: () => res(hasil) });
+      });
+      if (mulaiIn === null) return;
+      const mulai = mulaiIn ? isoTgl(Doc.senin(mulaiIn)) : '', tglTeks = (h) => { const d = Doc.tglHari(mulai, h); return d ? d.getDate() + ' ' + BULAN[d.getMonth()] + ' ' + d.getFullYear() : ''; };
+      const jamU = (x) => { const sl = Dom.ujianSlot(x.pola, x.hari, x.sesi); return sl ? [sl.mulai, sl.selesai] : ['', '']; };
+      const rows = [['Jenis', 'Pola', 'Hari', 'Tanggal', 'Sesi', 'Jam Mulai', 'Jam Selesai', 'Jam', 'Prodi', 'Kelas', 'Smt', 'Kode MK', 'Mata Kuliah', 'Penguji', 'Pengawas', 'Gabung Ujian', 'Sifat Ujian', 'Catatan Sifat', 'Catatan', 'Hari (Arab)', 'Tanggal (Arab)', 'Jam (Arab)', 'Mata Kuliah (Arab)']];
+      /* (v1.18) kelas Ma'had Aly Ikhwan/Akhwat: hari, tanggal, jam & mata kuliah versi Arab (nama MK Arab dari Kurikulum; kosong → nama Latin seperti di cetak) */
+      const arab = (x, u) => { if (!Doc.mahad(u.kelas)) return ['', '', '', '']; const hx = Dom.hariUj(x.hari), d = mulai ? Doc.tglHari(mulai, x.hari) : null;
+        return [(Doc.HARI_AR[hx.base] || hx.base) + (hx.pekan > 1 && !d ? ' (الأسبوع ' + Doc.angkaAr(hx.pekan) + ')' : ''), d ? Doc.tglAr(d) : '', Doc.jamAr(Dom.jamSlot(x.pola, x.hari, x.sesi, true)), Doc.mkAr(u)]; };
+      items.sort((a, b) => Dom.hariUrut(a.hari) - Dom.hariUrut(b.hari) || a.sesi - b.sesi || (a.pola === b.pola ? 0 : a.pola === 'Reguler' ? -1 : 1)).forEach(x => { const u = um.get(x.uid); if (!u) return; const jm = jamU(x); rows.push([this.st.jenis, x.pola, mulai ? Dom.hariUj(x.hari).base : Dom.hariLabel(x.hari), tglTeks(x.hari), x.sesi, jm[0], jm[1], Dom.jamSlot(x.pola, x.hari, x.sesi, true), Dom.prodiNama(u.prodi), u.kelas, u.smt, u.kur.KodeMK, u.kur.NamaMK, Dom.dosenTeks(u), Dom.pengawasNama(x.pengawas), this.anggotaGabung(x).map(y => { const uy = um.get(y.uid); return uy ? uy.prodi + ' Smt ' + uy.smt + ' ' + uy.kelas : ''; }).join(', '), Dom.sifatLabel(x.sifat || ''), x.sifatKet || '', x.catatan || ''].concat(arab(x, u))); });
+      await Excel.tulis('Jadwal ' + this.st.jenis + ' ' + Dom.perLabel(per).replace('/', '-'), [{ nama: this.st.jenis, rows, lebar: [6, 9, 9, 18, 5, 10, 10, 13, 24, 16, 5, 10, 36, 32, 26, 28, 12, 30, 30, 16, 22, 16, 36] }]);
     },
     cetak() {
       const per = this.per(), jenis = this.st.jenis, items = [...this.siapkan().map.values()];
       if (!items.length) return toast('Belum ada jadwal ' + jenis + '. Jalankan Generate Ujian.', 'warn');
       const pola = ['Reguler', 'Hybrid'].filter(p => items.some(x => x.pola === p));
-      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis, sub: Dom.perLabel(per) + ' · satu lembar A4 per pola', periode: per, folder: 'Ujian', prefix: 'UJN', jenis: 'UJIAN', namaFile: 'Jadwal ' + jenis + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false,
+      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis, sub: Dom.perLabel(per) + ' · satu lembar A4 per pola', periode: per, folder: 'Ujian', prefix: 'UJN', jenis: 'UJIAN', namaFile: 'Jadwal ' + jenis + ' — ' + Dom.perLabel(per).replace('/', '-'), orientasi: 'landscape', bisaOrientasi: false, tata: 'JADWAL', tataMenu: 'ujian',   /* (v1.18) panel Tata Letak */
         buat: (ctx) => pola.map(p => Doc.jadwalSeluruh(p, per, ctx, { ujian: true, jenis, entri: items.filter(x => x.pola === p).map(x => ({ RealisasiID: x.uid, Hari: x.hari, Sesi: x.sesi, Sifat: x.sifat || '' })) })), dok: { judul: 'Jadwal ' + jenis + ' ' + Dom.perLabel(per), ringkasan: { jenis_ujian: jenis } } });
     },
     /** (v1.12) Cetak jadwal ujian per kelas — satu lembar per kelas (PDF terpisah, siap dibagikan ke grup kelas). */
@@ -1180,7 +1195,8 @@ defPage('ujian', {
       if (!pilih) return;
       const semua = items.map(x => ({ uid: x.uid, pola: x.pola, hari: x.hari, sesi: x.sesi, pengawas: x.pengawas || '', gabung: x.gabung || '', sifat: x.sifat || '', sifatKet: x.sifatKet || '' })), l = rbs.filter(r => pilih.k.includes(r.key));
       const mulai = pilih.mulai ? isoTgl(Doc.senin(pilih.mulai)) : '';
-      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis + ' per Kelas', sub: l.length + ' kelas · ' + Dom.perLabel(per) + ' · A4 Portrait', periode: per, folder: 'Ujian', prefix: 'UJK', jenis: 'JADWAL_UJIAN_KELAS', orientasi: 'portrait', bisaOrientasi: false,
+      /* (v1.18) orientasi mengikuti Tata Letak → "Kertas mendatar (landscape)" */
+      Cetak.buka({ judul: 'Pratinjau — Jadwal ' + jenis + ' per Kelas', sub: l.length + ' kelas · ' + Dom.perLabel(per) + ' · A4 (tegak / mendatar di Tata Letak)', periode: per, folder: 'Ujian', prefix: 'UJK', jenis: 'JADWAL_UJIAN_KELAS', orientasi: 'auto', bisaOrientasi: false,
         simpan: 'per', tata: 'UJIAN_KELAS', namaFile: 'Jadwal ' + jenis + ' per Kelas — ' + Dom.perLabel(per).replace('/', '-'),
         buat: (ctx) => l.map(rb => Doc.jadwalUjianKelas(rb, per, { jenis, mulai, semua, entri: semua.filter(x => um.get(x.uid).rombel === rb.key) }, ctx)) });
     }

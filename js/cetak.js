@@ -240,29 +240,39 @@ const Tata = {
     /* (v1.7) Jadwal per kelas / per dosen / seluruh jadwal */
     JADWAL: { judul: 'Jadwal Perkuliahan', kolom: [['hari', 'Kolom Hari (atau Sesi/Jam pada Hybrid)', 13], ['isi', 'Semua kolom sesi', 87]],
       opsi: [['penuh', 'Tabel mengisi penuh halaman (tinggi baris sama)', 'cek', true], ['huruf', 'Ukuran huruf maksimum', 'angka', 13, 9, 20, 0.5, 'px'], ['qr', 'QR verifikasi', 'cek', false], ['kutipan', 'Kutipan di kaki halaman', 'cek', true],
-        ['perLembar', 'Seluruh Jadwal: kelas per lembar', 'angka', 6, 2, 20, 1, 'kelas'], ['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true]] },
+        ['perLembar', 'Seluruh Jadwal: kelas per lembar', 'angka', 6, 2, 40, 1, 'kelas'], ['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true]] },
     /* (v1.12) Jadwal ujian per kelas (untuk dibagikan ke grup kelas) */
     UJIAN_KELAS: { judul: 'Jadwal Ujian Per Kelas', kolom: [['no', 'No', 5], ['hari', 'Hari & Tanggal', 19], ['jam', 'Waktu', 15], ['mk', 'Mata Kuliah', 30], ['penguji', 'Dosen Penguji', 18], ['pengawas', 'Pengawas', 13]],
-      opsi: [['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true], ['tanggal', 'Tampilkan tanggal', 'cek', true], ['penguji', 'Kolom dosen penguji', 'cek', true], ['pengawas', 'Kolom pengawas', 'cek', true],
+      opsi: [['mendatar', 'Kertas mendatar (landscape)', 'cek', false], ['arab', "Ma'had Aly: format Arab (kanan ke kiri)", 'cek', true], ['tanggal', 'Tampilkan tanggal', 'cek', true], ['penguji', 'Kolom dosen penguji', 'cek', true], ['pengawas', 'Kolom pengawas', 'cek', true],
         ['penuh', 'Tabel mengisi penuh halaman', 'cek', false], ['huruf', 'Ukuran huruf maksimum', 'angka', 13, 9, 20, 0.5, 'px'], ['qr', 'QR verifikasi', 'cek', false], ['kutipan', 'Kutipan di kaki halaman', 'cek', true]] }
   },
-  bawaan(jenis) {
+  bawaan(jenis, menu) {
     const sp = this.SPEC[jenis], v = { kolom: {} };
     sp.kolom.forEach(k => { v.kolom[k[0]] = k[2]; });
     sp.opsi.forEach(o => { v[o[0]] = o[3]; });
+    const bm = menu ? this.BAWAAN_MENU[this.kunci(jenis, menu)] : null;   /* (v1.18) bawaan khusus menu */
+    if (bm) Object.keys(bm).forEach(k => { if (k === 'kolom') Object.assign(v.kolom, bm.kolom); else v[k] = bm[k]; });
     return v;
   },
   /* (v1.10) Menu yang memakai jenis dokumen sama → tata letak disimpan terpisah per menu (kunci "JENIS@menu").
      Urutan nilai: bawaan aplikasi ← tersimpan bersama (lama, sebelum v1.10) ← tersimpan untuk menu ini ← ubahan sesi pratinjau.
      Menu yang di-reset menyimpan {_bawaan:true} sehingga nilai bersama lama tidak ikut terpakai. */
-  MENU: { JADWAL: [['kelas', 'Per Kelas'], ['dosen', 'Per Dosen'], ['seluruh', 'Seluruh Jadwal']], DAFTAR_HADIR: [['mhs', 'Mahasiswa'], ['dosen', 'Dosen']] },
+  MENU: { JADWAL: [['kelas', 'Per Kelas'], ['dosen', 'Per Dosen'], ['seluruh', 'Seluruh Jadwal'], ['ujian', 'Jadwal Ujian (Generate Ujian)']], DAFTAR_HADIR: [['mhs', 'Mahasiswa'], ['dosen', 'Dosen']] },
+  /** (v1.18) Bawaan khusus menu. Seluruh Jadwal: kolom pertama 12 % (seperti sebelumnya). Jadwal Ujian: seperti tampilan
+   *  sebelumnya (satu lembar per pola, huruf 10 px, QR & kutipan tampil) + tabel mengisi halaman agar baris terakhir tidak terpotong. */
+  BAWAAN_MENU: { 'JADWAL@seluruh': { kolom: { hari: 12, isi: 88 } }, 'JADWAL@ujian': { kolom: { hari: 12, isi: 88 }, penuh: true, huruf: 11, qr: true, kutipan: true, perLembar: 40 } },
+  /** (v1.18) Menu yang tidak mewarisi tata letak bersama lama (sebelum v1.10). */
+  MANDIRI: ['JADWAL@ujian'],
+  /** (v1.18) Label kolom khusus menu. */
+  LABEL: { 'JADWAL@seluruh': { hari: 'Kolom Prodi · Smt · Kelas' }, 'JADWAL@ujian': { hari: 'Kolom Prodi · Smt · Kelas' } },
   /** Isian yang tetap dipakai bersama semua menu (bukan tata letak), mis. judul Arab kelas Ma'had Aly. */
   BERSAMA: { JADWAL: ['judulArab'] },
   /** Pilihan yang tidak berlaku pada menu tertentu → disembunyikan dari panel. */
-  SEMBUNYI: { 'JADWAL@kelas': ['perLembar'], 'JADWAL@dosen': ['perLembar', 'arab'], 'JADWAL@seluruh': ['arab'] },
+  SEMBUNYI: { 'JADWAL@kelas': ['perLembar'], 'JADWAL@dosen': ['perLembar', 'arab'], 'JADWAL@seluruh': ['arab'], 'JADWAL@ujian': ['arab'] },
   kunci(jenis, menu) { return menu && this.MENU[jenis] ? jenis + '@' + menu : jenis; },
   pisah(k) { const x = String(k || '').split('@'); return { jenis: x[0], menu: x[1] || '' }; },
-  judul(jenis, menu) { const m = (this.MENU[jenis] || []).find(x => x[0] === menu); return this.SPEC[jenis].judul + (m ? ' — ' + m[1] : ''); },
+  judul(jenis, menu) { const j = this.JUDUL_MENU[this.kunci(jenis, menu)]; if (j) return j; const m = (this.MENU[jenis] || []).find(x => x[0] === menu); return this.SPEC[jenis].judul + (m ? ' — ' + m[1] : ''); },
+  JUDUL_MENU: { 'JADWAL@ujian': 'Jadwal Ujian — Cetak A4 (Generate Ujian)' },
   semuaTersimpan() { return Dom.setJson('TATA_CETAK', {}) || {}; },
   tanpa(o, buang) { const r = {}; Object.keys(o || {}).forEach(k => { if (!buang.includes(k)) r[k] = o[k]; }); return r; },
   /** Nilai bersama lama (tanpa isian bersama) — dipakai menu yang belum punya tata letak sendiri. */
@@ -273,15 +283,15 @@ const Tata = {
     if (!menu || !this.MENU[jenis]) return all[jenis] && Object.keys(all[jenis]).length ? 'menu' : 'bawaan';
     const v = all[jenis + '@' + menu];
     if (v && Object.keys(this.tanpa(v, ['_bawaan'])).length) return 'menu';
-    if (v && v._bawaan) return 'bawaan';
+    if ((v && v._bawaan) || this.MANDIRI.includes(jenis + '@' + menu)) return 'bawaan';
     return Object.keys(this.umum(jenis)).length ? 'bersama' : 'bawaan';
   },
   untukSimpan(jenis, t, menu) { return menu && this.MENU[jenis] ? this.tanpa(t, this.BERSAMA[jenis] || []) : t; },
-  nilaiReset(jenis, menu) { return menu && this.MENU[jenis] && Object.keys(this.umum(jenis)).length ? { _bawaan: true } : null; },
+  nilaiReset(jenis, menu) { return menu && this.MENU[jenis] && !this.MANDIRI.includes(jenis + '@' + menu) && Object.keys(this.umum(jenis)).length ? { _bawaan: true } : null; },
   nilai(jenis, ubah, menu) {
-    const v = this.bawaan(jenis), all = this.semuaTersimpan(), sim = all[jenis] || {}, bs = this.BERSAMA[jenis] || [];
-    const vr = menu && this.MENU[jenis] ? all[jenis + '@' + menu] : null, lapis = [];
-    if (vr && vr._bawaan) { const o = {}; bs.forEach(k => { if (k in sim) o[k] = sim[k]; }); lapis.push(o); } else lapis.push(sim);
+    const mn = menu && this.MENU[jenis] ? menu : '', v = this.bawaan(jenis, mn), all = this.semuaTersimpan(), sim = all[jenis] || {}, bs = this.BERSAMA[jenis] || [];
+    const vr = mn ? all[jenis + '@' + mn] : null, lapis = [];
+    if ((vr && vr._bawaan) || (mn && this.MANDIRI.includes(jenis + '@' + mn))) { const o = {}; bs.forEach(k => { if (k in sim) o[k] = sim[k]; }); lapis.push(o); } else lapis.push(sim);
     if (vr) lapis.push(this.tanpa(vr, bs.concat(['_bawaan'])));
     lapis.push(ubah || {});
     lapis.forEach(src => { Object.keys(src).forEach(k => { if (k === 'kolom' && src.kolom && typeof src.kolom === 'object') Object.keys(src.kolom).forEach(c => { if (c in v.kolom && num(src.kolom[c], 0) > 0) v.kolom[c] = num(src.kolom[c]); }); else if (src[k] !== null && src[k] !== undefined) v[k] = src[k]; }); });
@@ -294,9 +304,9 @@ const Tata = {
   persen(t, kunci) { const tot = Object.values(t.kolom).reduce((a, b) => a + num(b, 0), 0) || 1; return (num(t.kolom[kunci], 0) / tot * 100); },
   panel() {
     const st = Cetak.st, el = $('#pv-tata'); if (!st || !el || !st.o.tata) return;
-    const sp = this.SPEC[st.o.tata], t = st.tata, menu = st.o.tataMenu && this.MENU[st.o.tata] ? st.o.tataMenu : '', skip = this.SEMBUNYI[this.kunci(st.o.tata, menu)] || [];
+    const sp = this.SPEC[st.o.tata], t = st.tata, menu = st.o.tataMenu && this.MENU[st.o.tata] ? st.o.tataMenu : '', skip = this.SEMBUNYI[this.kunci(st.o.tata, menu)] || [], lbl = this.LABEL[this.kunci(st.o.tata, menu)] || {};
     el.innerHTML = '<div class="pv-tata-h"><b>' + ic('layers', 'ic-sm') + ' Tata Letak — ' + esc(this.judul(st.o.tata, menu)) + '</b><button class="icon-btn" data-pv="tata" title="Tutup">' + ic('x') + '</button></div>' +
-      '<div class="pv-tata-b"><div class="lbl">Lebar kolom</div>' + sp.kolom.map(k => '<div class="tt-row"><label>' + esc(k[1]) + '</label><input type="range" min="1" max="80" step="0.5" value="' + attr(t.kolom[k[0]]) + '" data-tt="kolom" data-k="' + k[0] + '"><span class="mono" id="tt-p-' + k[0] + '">' + this.persen(t, k[0]).toFixed(0) + '%</span></div>').join('') +
+      '<div class="pv-tata-b"><div class="lbl">Lebar kolom</div>' + sp.kolom.map(k => '<div class="tt-row"><label>' + esc(lbl[k[0]] || k[1]) + '</label><input type="range" min="1" max="80" step="0.5" value="' + attr(t.kolom[k[0]]) + '" data-tt="kolom" data-k="' + k[0] + '"><span class="mono" id="tt-p-' + k[0] + '">' + this.persen(t, k[0]).toFixed(0) + '%</span></div>').join('') +
       '<div class="help" style="margin:2px 0 12px">Geser untuk mengatur proporsi; total otomatis 100% lebar kertas.</div><div class="lbl">Pilihan</div>' +
       sp.opsi.filter(o => !skip.includes(o[0])).map(o => o[2] === 'cek' ? '<label class="tt-cek"><input type="checkbox" data-tt="opsi" data-k="' + o[0] + '" ' + (t[o[0]] ? 'checked' : '') + '> ' + esc(o[1]) + '</label>'
         : '<div class="tt-row"><label>' + esc(o[1]) + '</label><input type="range" min="' + o[4] + '" max="' + o[5] + '" step="' + o[6] + '" value="' + attr(t[o[0]]) + '" data-tt="opsi" data-k="' + o[0] + '"><span class="mono" id="tt-o-' + o[0] + '">' + esc(t[o[0]]) + ' ' + esc(o[7] || '') + '</span></div>').join('') +
@@ -454,13 +464,13 @@ const Doc = {
   /* ---------- Seluruh Jadwal / Jadwal Ujian (satu lembar landscape per pola) ---------- */
   jadwalSeluruh(pola, perKey, ctx, opsi) {
     opsi = opsi || {};
-    const ujian = !!opsi.ujian, um = Dom.unitMap(perKey), kode = ctx.kode || Cetak.kode(ujian ? 'UJN' : 'JDW'), t = ujian ? null : this.tata('JADWAL', ctx, 'seluruh');
+    const ujian = !!opsi.ujian, um = Dom.unitMap(perKey), kode = ctx.kode || Cetak.kode(ujian ? 'UJN' : 'JDW'), t = this.tata('JADWAL', ctx, ujian ? 'ujian' : 'seluruh');   /* (v1.18) jadwal ujian juga bertata letak (bawaan = tampilan lama) */
     const entri = opsi.entri || (ujian ? DB.rows('Ujian').filter(j => j.TA + ' ' + j.Semester === perKey && j.Jenis === opsi.jenis && j.Pola === pola) : Dom.jadwal(perKey, pola).filter(j => j.Posisi === 'GRID'));
     const peta = this.petaIsi(entri, um, u => u.rombel), sifatU = new Map(entri.filter(j => j.Sifat).map(j => [j.RealisasiID, j.Sifat]));   /* (v1.15) sifat ujian */
     const rombel = [...new Map(entri.map(j => um.get(j.RealisasiID)).filter(Boolean).map(u => [u.rombel, { key: u.rombel, prodi: u.prodi, angkatan: u.angkatan, kelas: u.kelas }])).values()].sort(Dom.rombelUrut);
     const slots = ujian ? Dom.ujianSlotsPlus(pola, entri.map(j => j.Hari)) : Dom.slots(pola), hari = [...new Set(slots.map(s => s.hari))];   /* (v1.14) + hari ujian tambahan yang terisi */
     const judul = ujian ? 'JADWAL ' + (opsi.jenis === 'UAS' ? 'UJIAN AKHIR SEMESTER (UAS)' : 'UJIAN TENGAH SEMESTER (UTS)') : 'JADWAL PERKULIAHAN';
-    const head = '<thead><tr><th rowspan="2" style="width:12%">PRODI · SMT · KELAS</th>' + hari.map(h => '<th colspan="' + slots.filter(s => s.hari === h).length + '">' + esc(Dom.hariLabel(h).toUpperCase()) + '</th>').join('') + '</tr><tr>' +
+    const head = '<thead><tr><th rowspan="2" style="width:' + Tata.persen(t, 'hari').toFixed(1) + '%">PRODI · SMT · KELAS</th>' + hari.map(h => '<th colspan="' + slots.filter(s => s.hari === h).length + '">' + esc(Dom.hariLabel(h).toUpperCase()) + '</th>').join('') + '</tr><tr>' +
       slots.map(s => '<th>S' + s.sesi + '<small>' + s.mulai + '–' + s.selesai + '</small></th>').join('') + '</tr></thead>';
     const baris = rb => '<tr><td class="rh">' + esc(rb.prodi) + ' · Smt ' + Dom.semMhs(rb.angkatan, perKey) + '<br>' + esc(rb.kelas) + '</td>' + slots.map(s => {
       const l = peta.get(rb.key + '#' + s.hari + '|' + s.sesi) || [];
@@ -851,7 +861,8 @@ const Doc = {
         '<div class="grow' + (t.penuh ? ' penuh' : '') + '">' + tabel + '</div>' + this.footJadwal(kode, t);
     const label = Dom.rombelLabel(rb.prodi, rb.angkatan, rb.kelas, perKey, true);
     return { judul: label + ' · ' + jenis + (ar ? ' (Arab)' : ''), nama: 'Jadwal ' + jenis + ' ' + rb.prodi + ' Smt ' + smt + ' ' + rb.kelas + ' — ' + Dom.perLabel(perKey).replace('/', '-'),
-      halaman: [Cetak.halaman(html, false, ar ? 'jd ma ujk' : 'jd ujk', { fs: ar ? Math.max(12, num(t.huruf, 13) + 1) : num(t.huruf, 13), min: 6 })],
+      /* (v1.18) kertas mendatar (landscape) bila dipilih di Tata Letak */
+      halaman: [Cetak.halaman(html, ctx && ctx.orient === 'landscape' ? true : ctx && ctx.orient === 'portrait' ? false : !!t.mendatar, ar ? 'jd ma ujk' : 'jd ujk', { fs: ar ? Math.max(12, num(t.huruf, 13) + 1) : num(t.huruf, 13), min: 6 })],
       dok: { kode, jenis: 'JADWAL_UJIAN_KELAS', judul: 'Jadwal ' + jenis + ' ' + label, ringkasan: { rombel: rb.key, prodi: Dom.prodiNama(rb.prodi), kelas: rb.kelas, semester: smt, jumlah: baris.length + ' MK', format: ar ? 'Arab' : 'Latin' } } };
   },
 
